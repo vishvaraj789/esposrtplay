@@ -22,6 +22,8 @@ String friendlyAuthError(Object error) {
         return 'No internet connection. Check your network and try again.';
       case 'operation-not-allowed':
         return 'This sign-in method is not enabled in the Firebase console.';
+      case 'requires-recent-login':
+        return 'For security, please log out, log back in, and try again.';
       case 'account-exists-with-different-credential':
         return 'This email is already registered with a different sign-in method.';
     }

@@ -1,155 +1,146 @@
 import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:go_router/go_router.dart';
 
-/// ============================================================================
-/// COLOR TOKENS — kept consistent with HomeScreen's dark palette.
-/// ============================================================================
+import '../../../routes/route_names.dart';
+import '../../home/provider/home_dashboard_provider.dart';
+import '../model/tournament_model.dart';
+import '../provider/tournament_provider.dart';
+import '../widgets/tournament_list_card.dart';
+
 const kBg = Color(0xFF0B0C12);
-const kCard = Color(0xFF171821);
 const kChip = Color(0xFF1D1E29);
 const kHairline = Color(0xFF2A2C38);
-const kTextPrimary = Colors.white;
 const kTextSecondary = Color(0xFF9CA0AF);
 const kPurple = Color(0xFF8B5CF6);
-const kGold = Color(0xFFFFC24B);
-const kOrange = Color(0xFFFF6A3D);
-const kGreen = Color(0xFF3DDC84);
 
-enum _TournamentStatus { live, upcoming, completed }
-
-class _Tournament {
-  final String name;
-  final _TournamentStatus status;
-  final String mode;
-  final String map;
-  final String date;
-  final String teams;
-  final String entryFee;
-  final String prizePool;
-  final List<Color> artGradient;
-  const _Tournament({
-    required this.name,
-    required this.status,
-    required this.mode,
-    required this.map,
-    required this.date,
-    required this.teams,
-    required this.entryFee,
-    required this.prizePool,
-    required this.artGradient,
-  });
-}
-
-class TournamentsScreen extends StatefulWidget {
+/// Browse tournaments: tabs by status, a Solo / Duo / Squad filter, and search.
+class TournamentsScreen extends ConsumerStatefulWidget {
   const TournamentsScreen({super.key});
 
   @override
-  State<TournamentsScreen> createState() => _TournamentsScreenState();
+  ConsumerState<TournamentsScreen> createState() => _TournamentsScreenState();
 }
 
-class _TournamentsScreenState extends State<TournamentsScreen> {
-  int _tabIndex = 0; // Live / Upcoming / My Tournaments / Completed
-  int _filterIndex = 0; // All / Squad / Duo / Solo / Clash Squad / Bermuda
+class _TournamentsScreenState extends ConsumerState<TournamentsScreen> {
+  static const _tabs = ['Live', 'Upcoming', 'Completed', 'Mine'];
+  static const _tabStatus = [TournamentStatus.live, TournamentStatus.upcoming, TournamentStatus.completed];
 
-  final _tabs = const ['Live', 'Upcoming', 'Completed'];
-  final _filters = const [
-    ('All', null),
-    ('Squad', Icons.groups),
-    ('Duo', Icons.person_outline),
-    ('Solo', Icons.person),
-    ('Clash Squad', Icons.gps_fixed),
-    ('Bermuda', Icons.terrain),
+  static const _filters = <(String, TournamentMode?, IconData?)>[
+    ('All', null, null),
+    ('Solo', TournamentMode.solo, Icons.person),
+    ('Duo', TournamentMode.duo, Icons.person_outline),
+    ('Squad', TournamentMode.squad, Icons.groups),
+    ('Clash Squad', TournamentMode.clashSquad, Icons.gps_fixed),
   ];
 
-  final _tournaments = const [
-    _Tournament(
-      name: 'Weekly Clash Championship',
-      status: _TournamentStatus.live,
-      mode: 'Squad',
-      map: 'Bermuda',
-      date: '30 Aug, 8:00 PM',
-      teams: '32 / 48 Teams',
-      entryFee: '₹50',
-      prizePool: '₹5,000',
-      artGradient: [Color(0xFF241934), Color(0xFF3B1F3F)],
-    ),
-    _Tournament(
-      name: 'Clash Squad Showdown',
-      status: _TournamentStatus.live,
-      mode: 'Clash Squad',
-      map: 'Kalahari',
-      date: '29 Aug, 6:00 PM',
-      teams: '20 / 32 Teams',
-      entryFee: 'Free',
-      prizePool: '₹1,000',
-      artGradient: [Color(0xFF4A2A12), Color(0xFF7A3A12)],
-    ),
-    _Tournament(
-      name: 'Night Hunters',
-      status: _TournamentStatus.live,
-      mode: 'Duo',
-      map: 'Bermuda',
-      date: '29 Aug, 9:00 PM',
-      teams: '18 / 32 Teams',
-      entryFee: '₹20',
-      prizePool: '₹2,000',
-      artGradient: [Color(0xFF10151F), Color(0xFF1E2A3A)],
-    ),
-    _Tournament(
-      name: 'Bermuda Battle Cup',
-      status: _TournamentStatus.upcoming,
-      mode: 'Squad',
-      map: 'Bermuda',
-      date: '31 Aug, 7:00 PM',
-      teams: '10 / 48 Teams',
-      entryFee: '₹30',
-      prizePool: '₹3,000',
-      artGradient: [Color(0xFF2B3A4A), Color(0xFF456075)],
-    ),
-    _Tournament(
-      name: 'Kalahari Knockout',
-      status: _TournamentStatus.upcoming,
-      mode: 'Duo',
-      map: 'Kalahari',
-      date: '01 Sep, 6:00 PM',
-      teams: '7 / 32 Teams',
-      entryFee: '₹40',
-      prizePool: '₹4,000',
-      artGradient: [Color(0xFF3A2140), Color(0xFF5A2F5A)],
-    ),
-  ];
+  int _tab = 1; // open on Upcoming: that is where players can join
+  int _filter = 0;
+  bool _searching = false;
+  String _query = '';
+  final _searchController = TextEditingController();
+
+  @override
+  void dispose() {
+    _searchController.dispose();
+    super.dispose();
+  }
+
+  bool _matchesSearch(Tournament t) {
+    final q = _query.trim().toLowerCase();
+    if (q.isEmpty) return true;
+    return t.name.toLowerCase().contains(q) ||
+        t.map.toLowerCase().contains(q) ||
+        t.game.toLowerCase().contains(q) ||
+        t.matchType.toLowerCase().contains(q) ||
+        modeLabel(t.mode).toLowerCase().contains(q);
+  }
+
+  /// True once the registration deadline has passed.
+  bool _registrationEnded(Tournament t) => t.registrationEnd != null && DateTime.now().isAfter(t.registrationEnd!);
+
+  List<Tournament> _apply(List<Tournament> source, Set<String> registeredIds) {
+    final mode = _filters[_filter].$2;
+    final list = source.where((t) {
+      if (mode != null && t.mode != mode) return false;
+      if (!_matchesSearch(t)) return false;
+      // Upcoming tab: hide tournaments whose registration has closed, unless
+      // the player is already registered (they still need to find it).
+      if (_tab == 1 && _registrationEnded(t) && !registeredIds.contains(t.id)) return false;
+      return true;
+    }).toList();
+    if (_tab == 2) list.sort((a, b) => b.startTime.compareTo(a.startTime)); // newest finished first
+    return list;
+  }
+
+  void _toggleSearch() {
+    setState(() {
+      _searching = !_searching;
+      if (!_searching) {
+        _query = '';
+        _searchController.clear();
+      }
+    });
+  }
 
   @override
   Widget build(BuildContext context) {
-    // Filter by active top tab (Live vs Upcoming); My Tournaments/Completed
-    // are left as empty states for now since there's no data source yet.
-    final visible = _tabIndex == 0
-        ? _tournaments.where((t) => t.status == _TournamentStatus.live).toList()
-        : _tabIndex == 1
-        ? _tournaments.where((t) => t.status == _TournamentStatus.upcoming).toList()
-        : _tournaments.where((t) => t.status == _TournamentStatus.completed).toList();
+    final mine = ref.watch(myRegistrationsProvider);
+    final registrationByTournament = {for (final r in mine) r.tournament.id: r.registration};
+
+    // The "Mine" tab reuses the registrations already loaded for the home screen.
+    final AsyncValue<List<Tournament>> listAsync = _tab == 3
+        ? AsyncData(mine.map((r) => r.tournament).toList())
+        : ref.watch(tournamentsProvider(_tabStatus[_tab]));
 
     return Scaffold(
       backgroundColor: kBg,
       body: SafeArea(
         child: Column(
           children: [
-            Padding(
-              padding: const EdgeInsets.fromLTRB(16, 12, 16, 0),
-              child: _buildHeader(context),
-            ),
+            Padding(padding: const EdgeInsets.fromLTRB(16, 12, 16, 0), child: _header()),
             const SizedBox(height: 14),
-            _buildTabs(context),
+            _tabBar(),
             const SizedBox(height: 14),
-            _buildFilterChips(context),
+            _filterChips(),
             const SizedBox(height: 14),
             Expanded(
-              child: visible.isEmpty
-                  ? _buildEmptyState(context)
-                  : ListView.separated(
-                padding: const EdgeInsets.fromLTRB(16, 0, 16, 20),
-                itemCount: visible.length,
-                separatorBuilder: (_, __) => const SizedBox(height: 14),
-                itemBuilder: (context, index) => _buildTournamentCard(context, visible[index]),
+              child: listAsync.when(
+                loading: () => const Center(child: CircularProgressIndicator(strokeWidth: 2, color: kPurple)),
+                error: (e, _) {
+                  debugPrint('[tournaments] load failed: $e');
+                  final detail = e.toString();
+                  return _message(
+                    Icons.cloud_off,
+                    'Could not load tournaments',
+                    'Pull down to try again.\n${detail.length > 220 ? detail.substring(0, 220) : detail}',
+                  );
+                },
+                data: (source) {
+                  final visible = _apply(source, registrationByTournament.keys.toSet());
+                  return RefreshIndicator(
+                    onRefresh: () async => ref.invalidate(tournamentsProvider),
+                    child: visible.isEmpty
+                        ? ListView(
+                      physics: const AlwaysScrollableScrollPhysics(),
+                      children: [SizedBox(height: 260, child: _emptyState())],
+                    )
+                        : ListView.separated(
+                      physics: const AlwaysScrollableScrollPhysics(),
+                      padding: const EdgeInsets.fromLTRB(16, 0, 16, 20),
+                      itemCount: visible.length,
+                      separatorBuilder: (_, __) => const SizedBox(height: 14),
+                      itemBuilder: (context, i) {
+                        final t = visible[i];
+                        return TournamentListCard(
+                          tournament: t,
+                          registration: registrationByTournament[t.id],
+                          onTap: () => context.push(Routes.tournamentDetailsPath(t.id)),
+                        );
+                      },
+                    ),
+                  );
+                },
               ),
             ),
           ],
@@ -158,78 +149,73 @@ class _TournamentsScreenState extends State<TournamentsScreen> {
     );
   }
 
-  // ============================================================================
-  // HEADER
-  // ============================================================================
-  Widget _buildHeader(BuildContext context) {
+  Widget _header() {
+    if (_searching) {
+      return Row(
+        children: [
+          Expanded(
+            child: TextField(
+              controller: _searchController,
+              autofocus: true,
+              style: const TextStyle(color: Colors.white),
+              cursorColor: kPurple,
+              onChanged: (v) => setState(() => _query = v),
+              decoration: InputDecoration(
+                hintText: 'Search name, map or mode',
+                hintStyle: const TextStyle(color: kTextSecondary),
+                prefixIcon: const Icon(Icons.search, color: kTextSecondary),
+                filled: true,
+                fillColor: kChip,
+                contentPadding: const EdgeInsets.symmetric(vertical: 12),
+                border: OutlineInputBorder(borderRadius: BorderRadius.circular(12), borderSide: BorderSide.none),
+              ),
+            ),
+          ),
+          const SizedBox(width: 6),
+          IconButton(onPressed: _toggleSearch, icon: const Icon(Icons.close, color: Colors.white)),
+        ],
+      );
+    }
     return Row(
-      crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        Expanded(
+        const Expanded(
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              const Text('Tournaments',
-                  style: TextStyle(
-                      color: kTextPrimary, fontSize: 26, fontWeight: FontWeight.w800)),
-              const SizedBox(height: 2),
-              Text('Compete. Dominate. Win.',
-                  style: TextStyle(color: kTextSecondary, fontSize: 13)),
+              Text('Tournaments', style: TextStyle(color: Colors.white, fontSize: 26, fontWeight: FontWeight.w800)),
+              SizedBox(height: 2),
+              Text('Compete. Dominate. Win.', style: TextStyle(color: kTextSecondary, fontSize: 13)),
             ],
           ),
         ),
-        _iconButton(Icons.search, () {
-          // TODO: open tournament search
-        }),
-        const SizedBox(width: 10),
-        _iconButton(Icons.tune, () {
-          // TODO: open filter sheet
-        }),
+        IconButton(onPressed: _toggleSearch, icon: const Icon(Icons.search, color: Colors.white, size: 24)),
       ],
     );
   }
 
-  Widget _iconButton(IconData icon, VoidCallback onTap) {
-    return GestureDetector(
-      onTap: onTap,
-      child: Container(
-        width: 40,
-        height: 40,
-        alignment: Alignment.center,
-        child: Icon(icon, color: kTextPrimary, size: 22),
-      ),
-    );
-  }
-
-  // ============================================================================
-  // STATUS TABS — Live / Upcoming / My Tournaments / Completed
-  // ============================================================================
-  Widget _buildTabs(BuildContext context) {
+  Widget _tabBar() {
     return Padding(
       padding: const EdgeInsets.symmetric(horizontal: 16),
       child: Row(
         children: List.generate(_tabs.length, (i) {
-          final isActive = i == _tabIndex;
+          final active = i == _tab;
           return Expanded(
             child: GestureDetector(
-              onTap: () => setState(() => _tabIndex = i),
+              behavior: HitTestBehavior.opaque,
+              onTap: () => setState(() => _tab = i),
               child: Column(
                 children: [
                   Text(
                     _tabs[i].toUpperCase(),
-                    textAlign: TextAlign.center,
                     style: TextStyle(
-                      color: isActive ? kPurple : kTextSecondary,
+                      color: active ? kPurple : kTextSecondary,
                       fontSize: 12,
                       fontWeight: FontWeight.w700,
                       letterSpacing: 0.4,
                     ),
                   ),
                   const SizedBox(height: 10),
-                  Container(
-                    height: 2,
-                    color: isActive ? kPurple : Colors.transparent,
-                  ),
+                  Container(height: 2, color: active ? kPurple : Colors.transparent),
                 ],
               ),
             ),
@@ -239,10 +225,7 @@ class _TournamentsScreenState extends State<TournamentsScreen> {
     );
   }
 
-  // ============================================================================
-  // FILTER CHIPS — mode/map quick filters
-  // ============================================================================
-  Widget _buildFilterChips(BuildContext context) {
+  Widget _filterChips() {
     return SizedBox(
       height: 38,
       child: ListView.separated(
@@ -250,33 +233,30 @@ class _TournamentsScreenState extends State<TournamentsScreen> {
         padding: const EdgeInsets.symmetric(horizontal: 16),
         itemCount: _filters.length,
         separatorBuilder: (_, __) => const SizedBox(width: 8),
-        itemBuilder: (context, index) {
-          final (label, icon) = _filters[index];
-          final isActive = index == _filterIndex;
+        itemBuilder: (context, i) {
+          final (label, _, icon) = _filters[i];
+          final active = i == _filter;
           return GestureDetector(
-            onTap: () => setState(() => _filterIndex = index),
+            onTap: () => setState(() => _filter = i),
             child: Container(
               padding: const EdgeInsets.symmetric(horizontal: 14),
               decoration: BoxDecoration(
-                color: isActive ? kPurple : kChip,
+                color: active ? kPurple.withValues(alpha: 0.18) : kChip,
                 borderRadius: BorderRadius.circular(20),
-                border: Border.all(color: isActive ? kPurple : kHairline),
+                border: Border.all(color: active ? kPurple : kHairline),
               ),
               child: Row(
-                mainAxisSize: MainAxisSize.min,
                 children: [
                   if (icon != null) ...[
-                    Icon(icon, size: 14, color: isActive ? Colors.white : kTextSecondary),
+                    Icon(icon, size: 15, color: active ? kPurple : kTextSecondary),
                     const SizedBox(width: 6),
                   ],
-                  Text(
-                    label,
-                    style: TextStyle(
-                      color: isActive ? Colors.white : kTextSecondary,
-                      fontSize: 12.5,
-                      fontWeight: FontWeight.w600,
-                    ),
-                  ),
+                  Text(label,
+                      style: TextStyle(
+                        color: active ? Colors.white : kTextSecondary,
+                        fontSize: 12.5,
+                        fontWeight: FontWeight.w600,
+                      )),
                 ],
               ),
             ),
@@ -286,239 +266,30 @@ class _TournamentsScreenState extends State<TournamentsScreen> {
     );
   }
 
-  // ============================================================================
-  // TOURNAMENT CARD
-  // ============================================================================
-  Widget _buildTournamentCard(BuildContext context, _Tournament t) {
-    final isLive = t.status == _TournamentStatus.live;
-    final badgeColor = isLive ? kGreen : kOrange;
-    final badgeLabel = isLive ? 'LIVE' : 'UPCOMING';
-
-    return Container(
-      decoration: BoxDecoration(
-        color: kCard,
-        borderRadius: BorderRadius.circular(16),
-        border: Border.all(color: kHairline),
-      ),
-      padding: const EdgeInsets.all(12),
-      child: Row(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          // Art thumbnail with status badge
-          Stack(
-            children: [
-              Container(
-                width: 108,
-                height: 240,
-                decoration: BoxDecoration(
-                  borderRadius: BorderRadius.circular(12),
-                  gradient: LinearGradient(
-                    colors: t.artGradient,
-                    begin: Alignment.topLeft,
-                    end: Alignment.bottomRight,
-                  ),
-                ),
-                child: Stack(
-                  children: [
-                    Positioned(
-                      right: -8,
-                      bottom: -6,
-                      child: Icon(Icons.sports_martial_arts,
-                          size: 90, color: Colors.black.withOpacity(0.22)),
-                    ),
-                    Positioned(
-                      left: 6,
-                      right: 6,
-                      bottom: 8,
-                      child: Text(
-                        t.name.toUpperCase(),
-                        maxLines: 2,
-                        overflow: TextOverflow.ellipsis,
-                        style: const TextStyle(
-                          color: Colors.white,
-                          fontSize: 13,
-                          fontWeight: FontWeight.w800,
-                          height: 1.1,
-                        ),
-                      ),
-                    ),
-                  ],
-                ),
-              ),
-              Positioned(
-                left: 6,
-                top: 6,
-                child: Container(
-                  padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
-                  decoration: BoxDecoration(
-                    color: badgeColor,
-                    borderRadius: BorderRadius.circular(6),
-                  ),
-                  child: Text(badgeLabel,
-                      style: const TextStyle(
-                          color: Colors.white, fontSize: 9.5, fontWeight: FontWeight.w800)),
-                ),
-              ),
-            ],
-          ),
-          const SizedBox(width: 12),
-          // Details
-          Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(
-                  t.name,
-                  style: const TextStyle(
-                      color: kTextPrimary, fontSize: 15, fontWeight: FontWeight.w700),
-                ),
-                const SizedBox(height: 8),
-                Row(
-                  children: [
-                    _metaChip(Icons.groups, t.mode),
-                    const SizedBox(width: 14),
-                    _metaChip(Icons.terrain, t.map),
-                  ],
-                ),
-                const SizedBox(height: 8),
-                Row(
-                  children: [
-                    Icon(Icons.calendar_today, size: 13, color: kTextSecondary),
-                    const SizedBox(width: 6),
-                    Text(t.date, style: TextStyle(color: kTextSecondary, fontSize: 12)),
-                  ],
-                ),
-                const SizedBox(height: 6),
-                Row(
-                  children: [
-                    Icon(Icons.people_outline, size: 13, color: kTextSecondary),
-                    const SizedBox(width: 6),
-                    Text(t.teams, style: TextStyle(color: kTextSecondary, fontSize: 12)),
-                  ],
-                ),
-                const SizedBox(height: 10),
-                Divider(color: kHairline, height: 1),
-                const SizedBox(height: 10),
-                Row(
-                  crossAxisAlignment: CrossAxisAlignment.end,
-                  children: [
-                    Expanded(
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Text('ENTRY FEE',
-                              style: TextStyle(
-                                  color: kTextSecondary,
-                                  fontSize: 9.5,
-                                  fontWeight: FontWeight.w700)),
-                          const SizedBox(height: 3),
-                          Text(t.entryFee,
-                              style: TextStyle(
-                                  color: t.entryFee == 'Free' ? kGreen : kGold,
-                                  fontSize: 14,
-                                  fontWeight: FontWeight.w700)),
-                        ],
-                      ),
-                    ),
-                    Expanded(
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Text('PRIZE POOL',
-                              style: TextStyle(
-                                  color: kTextSecondary,
-                                  fontSize: 9.5,
-                                  fontWeight: FontWeight.w700)),
-                          const SizedBox(height: 3),
-                          Text(t.prizePool,
-                              style: const TextStyle(
-                                  color: kGreen, fontSize: 14, fontWeight: FontWeight.w700)),
-                        ],
-                      ),
-                    ),
-                  ],
-                ),
-                const SizedBox(height: 10),
-                SizedBox(
-                  width: double.infinity,
-                  child: isLive
-                      ? ElevatedButton(
-                    onPressed: () {
-                      // TODO: join tournament flow
-                    },
-                    style: ElevatedButton.styleFrom(
-                      backgroundColor: kPurple,
-                      elevation: 0,
-                      padding: const EdgeInsets.symmetric(vertical: 12),
-                      shape: RoundedRectangleBorder(
-                          borderRadius: BorderRadius.circular(10)),
-                    ),
-                    child: const Text('JOIN NOW',
-                        style: TextStyle(
-                            color: Colors.white,
-                            fontWeight: FontWeight.w700,
-                            fontSize: 12.5)),
-                  )
-                      : OutlinedButton(
-                    onPressed: () {
-                      // TODO: view tournament details
-                    },
-                    style: OutlinedButton.styleFrom(
-                      side: const BorderSide(color: kPurple, width: 1.2),
-                      padding: const EdgeInsets.symmetric(vertical: 12),
-                      shape: RoundedRectangleBorder(
-                          borderRadius: BorderRadius.circular(10)),
-                    ),
-                    child: const Text('VIEW DETAILS',
-                        style: TextStyle(
-                            color: kPurple,
-                            fontWeight: FontWeight.w700,
-                            fontSize: 12.5)),
-                  ),
-                ),
-              ],
-            ),
-          ),
-        ],
-      ),
+  Widget _emptyState() {
+    final filtering = _filter != 0 || _query.trim().isNotEmpty;
+    if (_tab == 3) {
+      return _message(Icons.emoji_events_outlined, 'No registered tournaments',
+          'Join an upcoming tournament and it will show up here.');
+    }
+    return _message(
+      Icons.search_off,
+      filtering ? 'No tournaments match' : 'No ${_tabs[_tab].toLowerCase()} tournaments',
+      filtering ? 'Try a different mode or search.' : 'Check back soon.',
     );
   }
 
-  Widget _metaChip(IconData icon, String label) {
-    return Row(
-      mainAxisSize: MainAxisSize.min,
-      children: [
-        Icon(icon, size: 13, color: kPurple),
-        const SizedBox(width: 5),
-        Text(label, style: const TextStyle(color: kTextPrimary, fontSize: 12)),
-      ],
-    );
-  }
-
-  // ============================================================================
-  // EMPTY STATE — for My Tournaments / Completed until wired to real data
-  // ============================================================================
-  Widget _buildEmptyState(BuildContext context) {
+  Widget _message(IconData icon, String title, String subtitle) {
     return Center(
-      child: Padding(
-        padding: const EdgeInsets.all(32),
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            Icon(Icons.emoji_events_outlined, color: kTextSecondary, size: 40),
-            const SizedBox(height: 12),
-            Text(
-              'Nothing here yet',
-              style: TextStyle(color: kTextPrimary, fontSize: 15, fontWeight: FontWeight.w600),
-            ),
-            const SizedBox(height: 6),
-            Text(
-              'Your completed tournaments will show up here.',
-              textAlign: TextAlign.center,
-              style: TextStyle(color: kTextSecondary, fontSize: 12.5),
-            ),
-          ],
-        ),
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Icon(icon, size: 44, color: kTextSecondary),
+          const SizedBox(height: 12),
+          Text(title, style: const TextStyle(color: Colors.white, fontSize: 15, fontWeight: FontWeight.w700)),
+          const SizedBox(height: 4),
+          Text(subtitle, style: const TextStyle(color: kTextSecondary, fontSize: 12.5)),
+        ],
       ),
     );
   }

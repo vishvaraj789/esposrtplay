@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:io';
 
 import 'package:cloud_firestore/cloud_firestore.dart';
+import 'package:cloud_functions/cloud_functions.dart';
 import 'package:flutter/foundation.dart';
 import 'package:firebase_storage/firebase_storage.dart';
 
@@ -25,6 +26,7 @@ class TournamentAdminRepository {
   Stream<List<Tournament>> watchAllTournaments() {
     return _tournaments
         .orderBy('createdAt', descending: true)
+        .limit(100)
         .snapshots()
         .map((snap) => snap.docs.map((d) => Tournament.fromFirestore(d.id, d.data())).toList());
   }
@@ -87,22 +89,17 @@ class TournamentAdminRepository {
     }
   }
 
-  /// Deletes the tournament, its registrations and its banner.
-  /// (Firestore doesn't cascade deletes into subcollections on its own.)
+  /// Deletes the tournament on the server: the tournament, its registrations
+  /// and its matches are removed. Finally the banner image is cleaned up.
   Future<void> deleteTournament(String id) async {
-    final ref = _tournaments.doc(id);
-
-    final regs = await ref.collection('registrations').get();
-    for (var i = 0; i < regs.docs.length; i += 400) {
-      final batch = _firestore.batch();
-      for (final d in regs.docs.skip(i).take(400)) {
-        batch.delete(d.reference);
-      }
-      await batch.commit();
+    try {
+      await FirebaseFunctions.instanceFor(region: 'asia-south1')
+          .httpsCallable('deleteTournament')
+          .call({'tournamentId': id});
+      await _deleteBannerQuietly(id);
+    } on FirebaseFunctionsException catch (e) {
+      throw Exception(e.message ?? 'Could not delete the tournament.');
     }
-
-    await ref.delete();
-    await _deleteBannerQuietly(id);
   }
 
   Future<void> setStatus(String id, TournamentStatus status) {

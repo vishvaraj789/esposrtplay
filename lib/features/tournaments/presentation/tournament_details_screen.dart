@@ -2,13 +2,14 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
-import '../../../core/widgets/app_dialog.dart';
 import '../../../core/widgets/app_loader.dart';
 import '../../../core/widgets/empty_widget.dart';
 import '../../../routes/route_names.dart';
 import '../../auth/provider/auth_provider.dart';
 import '../model/tournament_model.dart';
 import '../provider/tournament_provider.dart';
+import '../widgets/registration_sheet.dart';
+import '../widgets/tournament_list_card.dart';
 import '../widgets/participant_tile.dart';
 import '../widgets/prize_card.dart';
 
@@ -93,6 +94,13 @@ class _Body extends ConsumerWidget {
               const SizedBox(height: 14),
               _InfoGrid(tournament: tournament),
               const SizedBox(height: 14),
+              _MyRegistrationCard(tournament: tournament, registrations: registrations),
+              _ScheduleCard(tournament: tournament),
+              const SizedBox(height: 14),
+              if (tournament.description.trim().isNotEmpty || tournament.rules.trim().isNotEmpty) ...[
+                _RulesCard(tournament: tournament),
+                const SizedBox(height: 14),
+              ],
               if (tournament.prizeBreakdown.isNotEmpty) ...[
                 PrizeCard(breakdown: tournament.prizeBreakdown),
                 const SizedBox(height: 14),
@@ -226,7 +234,6 @@ class _InfoGrid extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final fee = tournament.entryFee <= 0 ? 'Free' : '₹${tournament.entryFee.toStringAsFixed(0)}';
     final max = tournament.maxParticipants;
     final progress = max <= 0 ? 0.0 : (tournament.currentParticipants / max).clamp(0.0, 1.0);
 
@@ -242,7 +249,7 @@ class _InfoGrid extends StatelessWidget {
           Row(
             children: [
               Expanded(child: _InfoTile(label: 'Starts', value: _formatStart(tournament.startTime))),
-              Expanded(child: _InfoTile(label: 'Entry Fee', value: fee)),
+              Expanded(child: _InfoTile(label: 'Entry Fee', value: 'Free')),
             ],
           ),
           const SizedBox(height: 14),
@@ -299,84 +306,57 @@ class _InfoTile extends StatelessWidget {
   }
 }
 
-/// Bottom action bar. Works out which of the possible states the viewer is in
-/// (closed / full / already in / no team / not captain / ready) and shows the
-/// matching label; only the "ready" state is tappable to register.
+/// Bottom action bar: where the viewer stands (registered, closed, full, ...)
+/// and the one action that fits. Joining opens the registration sheet, where
+/// the team is chosen and eligibility is checked by the server.
 class _RegisterBar extends ConsumerWidget {
   final Tournament tournament;
   final List<TeamRegistration> registrations;
 
   const _RegisterBar({required this.tournament, required this.registrations});
 
-  Future<void> _register(BuildContext context, WidgetRef ref, Team team) async {
-    final confirmed = await AppDialog.confirm(
-      context,
-      title: 'Register ${team.name}?',
-      message: 'Your team will take a slot in ${tournament.name}.',
-      confirmText: 'Register',
-    );
-    if (confirmed != true || !context.mounted) return;
-
-    // TODO: entry fees are not charged yet. When wallet deduction is wired,
-    // it should happen atomically with registerTeam (same transaction).
-    final ok = await ref.read(registerTeamControllerProvider.notifier).register(
-      tournamentId: tournament.id,
-      teamId: team.id,
-      teamName: team.name,
-      logoUrl: team.logoUrl,
-    );
-    if (!context.mounted) return;
-
-    final message =
-    ok ? 'Team registered!' : _cleanError(ref.read(registerTeamControllerProvider).error);
-    ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(message)));
-  }
-
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final uid = ref.watch(authStateProvider).value?.uid;
-    final teamsAsync = uid == null ? null : ref.watch(userTeamsProvider(uid));
-    final isRegistering = ref.watch(registerTeamControllerProvider).isLoading;
+    final teams = uid == null ? const <Team>[] : (ref.watch(userTeamsProvider(uid)).value ?? const <Team>[]);
 
-    final teams = teamsAsync?.value ?? const <Team>[];
-    final captainTeam = teams.where((t) => t.captainUid == uid).firstOrNull;
-    final alreadyRegistered = registrations.any((r) => teams.any((t) => t.id == r.teamId));
+    // A Solo entry is registered under the player's own uid.
+    final myReg = registrations.where((r) => r.teamId == uid || teams.any((t) => t.id == r.teamId)).firstOrNull;
+    final activeReg = (myReg != null && myReg.status != RegistrationStatus.cancelled) ? myReg : null;
 
     String label;
-    IconData icon = Icons.how_to_reg;
+    IconData? icon;
     VoidCallback? onTap;
 
-    if (tournament.status != TournamentStatus.upcoming) {
+    if (activeReg != null) {
+      label = 'View registration · ${registrationStatusStyle(activeReg).label}';
+      icon = Icons.receipt_long_outlined;
+      onTap = () => context.push(Routes.registrationDetailsPath(tournament.id, activeReg.teamId));
+    } else if (tournament.status != TournamentStatus.upcoming) {
       label = 'Registration closed';
       icon = Icons.lock_outline;
-    } else if (alreadyRegistered) {
-      label = 'Your team is registered';
-      icon = Icons.check_circle_outline;
     } else if (tournament.isFull) {
       label = 'Tournament full';
       icon = Icons.block;
-    } else if (teamsAsync == null || (teamsAsync.isLoading && teams.isEmpty)) {
-      label = 'Loading…';
-    } else if (teams.isEmpty) {
-      label = 'Create a team to join';
-      icon = Icons.add;
-      onTap = () => context.push(Routes.teamCreate);
-    } else if (captainTeam == null) {
-      label = 'Only your team captain can register';
-      icon = Icons.workspace_premium;
+    } else if (!tournament.isRegistrationOpen) {
+      final start = tournament.registrationStart;
+      label = (start != null && DateTime.now().isBefore(start))
+          ? 'Registration opens ${formatDateTime(start)}'
+          : 'Registration closed';
+      icon = Icons.lock_outline;
     } else {
-      label = 'Register ${captainTeam.name}';
-      onTap = () => _register(context, ref, captainTeam);
+      label = 'Join · Free entry';
+      icon = Icons.sports_esports_outlined;
+      onTap = () => showRegistrationSheet(context, tournament);
     }
 
-    final enabled = onTap != null && !isRegistering;
-
+    final enabled = onTap != null;
     return Container(
+      padding: const EdgeInsets.fromLTRB(16, 12, 16, 16),
       decoration: const BoxDecoration(
         color: _kBg,
         border: Border(top: BorderSide(color: _kHairline)),
       ),
-      padding: const EdgeInsets.fromLTRB(16, 12, 16, 12),
       child: SafeArea(
         top: false,
         child: SizedBox(
@@ -384,27 +364,188 @@ class _RegisterBar extends ConsumerWidget {
           height: 50,
           child: DecoratedBox(
             decoration: BoxDecoration(
-              gradient: enabled ? _kBrandGradient : null,
-              color: enabled ? null : _kCard,
+              gradient: (enabled && activeReg == null)
+                  ? const LinearGradient(colors: [Color(0xFFFF6A3D), Color(0xFFFF3D5A)])
+                  : null,
+              color: (enabled && activeReg == null) ? null : _kCard,
               borderRadius: BorderRadius.circular(12),
             ),
             child: TextButton.icon(
-              onPressed: enabled ? onTap : null,
-              icon: isRegistering
-                  ? const SizedBox(
-                width: 18,
-                height: 18,
-                child: CircularProgressIndicator(strokeWidth: 2.2, color: Colors.white),
-              )
-                  : Icon(icon, color: enabled ? Colors.white : _kTextSecondary, size: 18),
+              onPressed: onTap,
+              icon: icon == null ? const SizedBox.shrink() : Icon(icon, color: enabled ? Colors.white : _kTextSecondary, size: 20),
               label: Text(
                 label,
                 style: TextStyle(
                   color: enabled ? Colors.white : _kTextSecondary,
                   fontWeight: FontWeight.w700,
+                  fontSize: 14.5,
                 ),
               ),
             ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+/// Game, mode, map, schedule and the registration window.
+class _ScheduleCard extends StatelessWidget {
+  final Tournament tournament;
+  const _ScheduleCard({required this.tournament});
+
+  @override
+  Widget build(BuildContext context) {
+    final t = tournament;
+    final rows = <(String, String)>[
+      ('Game', t.game),
+      ('Mode', modeLabel(t.mode)),
+      ('Map', t.map.isEmpty ? 'To be announced' : t.map),
+      ('Match type', t.matchType),
+      ('Starts', formatDateTime(t.startTime)),
+      if (t.registrationStart != null) ('Registration opens', formatDateTime(t.registrationStart!)),
+      if (t.registrationEnd != null) ('Registration closes', formatDateTime(t.registrationEnd!)),
+    ];
+
+    return Container(
+      decoration: BoxDecoration(
+        color: _kCard,
+        borderRadius: BorderRadius.circular(14),
+        border: Border.all(color: _kHairline),
+      ),
+      padding: const EdgeInsets.all(14),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            mainAxisAlignment: MainAxisAlignment.spaceBetween,
+            children: [
+              const Text('Schedule & Details',
+                  style: TextStyle(color: Colors.white, fontSize: 15, fontWeight: FontWeight.w700)),
+              if (t.status == TournamentStatus.upcoming) TournamentCountdown(target: t.startTime),
+            ],
+          ),
+          const SizedBox(height: 12),
+          for (final (label, value) in rows)
+            Padding(
+              padding: const EdgeInsets.symmetric(vertical: 5),
+              child: Row(
+                mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(label, style: const TextStyle(color: _kTextSecondary, fontSize: 12.5)),
+                  const SizedBox(width: 16),
+                  Flexible(
+                    child: Text(value,
+                        textAlign: TextAlign.right,
+                        style: const TextStyle(color: Colors.white, fontSize: 12.5, fontWeight: FontWeight.w600)),
+                  ),
+                ],
+              ),
+            ),
+        ],
+      ),
+    );
+  }
+}
+
+/// The organiser's description and rules, shown only when they wrote some.
+class _RulesCard extends StatelessWidget {
+  final Tournament tournament;
+  const _RulesCard({required this.tournament});
+
+  @override
+  Widget build(BuildContext context) {
+    final description = tournament.description.trim();
+    final rules = tournament.rules.trim();
+
+    Widget section(String title, String body) => Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Text(title, style: const TextStyle(color: Colors.white, fontSize: 15, fontWeight: FontWeight.w700)),
+        const SizedBox(height: 8),
+        Text(body, style: const TextStyle(color: _kTextSecondary, fontSize: 13, height: 1.5)),
+      ],
+    );
+
+    return Container(
+      width: double.infinity,
+      decoration: BoxDecoration(
+        color: _kCard,
+        borderRadius: BorderRadius.circular(14),
+        border: Border.all(color: _kHairline),
+      ),
+      padding: const EdgeInsets.all(14),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          if (description.isNotEmpty) section('About', description),
+          if (description.isNotEmpty && rules.isNotEmpty) const SizedBox(height: 16),
+          if (rules.isNotEmpty) section('Rules', rules),
+        ],
+      ),
+    );
+  }
+}
+
+/// The viewer's own registration: which entry and its approval status.
+/// Tap to open the full confirmation and tracking screen.
+class _MyRegistrationCard extends ConsumerWidget {
+  final Tournament tournament;
+  final List<TeamRegistration> registrations;
+  const _MyRegistrationCard({required this.tournament, required this.registrations});
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final uid = ref.watch(authStateProvider).value?.uid;
+    if (uid == null) return const SizedBox.shrink();
+    final teams = ref.watch(userTeamsProvider(uid)).value ?? const <Team>[];
+    final mine = registrations.where((r) => r.teamId == uid || teams.any((t) => t.id == r.teamId)).firstOrNull;
+    if (mine == null || mine.status == RegistrationStatus.cancelled) return const SizedBox.shrink();
+
+    final style = registrationStatusStyle(mine);
+    const payment = 'Free entry';
+
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 14),
+      child: GestureDetector(
+        onTap: () => context.push(Routes.registrationDetailsPath(tournament.id, mine.teamId)),
+        child: Container(
+          decoration: BoxDecoration(
+            color: _kCard,
+            borderRadius: BorderRadius.circular(14),
+            border: Border.all(color: style.color.withValues(alpha: 0.6)),
+          ),
+          padding: const EdgeInsets.all(14),
+          child: Row(
+            children: [
+              Icon(Icons.how_to_reg, color: style.color, size: 24),
+              const SizedBox(width: 12),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text('Your registration · ${mine.teamName}',
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: const TextStyle(color: Colors.white, fontSize: 14, fontWeight: FontWeight.w700)),
+                    const SizedBox(height: 3),
+                    Text(payment, style: const TextStyle(color: _kTextSecondary, fontSize: 12)),
+                  ],
+                ),
+              ),
+              Container(
+                padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+                decoration: BoxDecoration(
+                  color: style.color.withValues(alpha: 0.15),
+                  borderRadius: BorderRadius.circular(8),
+                ),
+                child: Text(style.label,
+                    style: TextStyle(color: style.color, fontSize: 11, fontWeight: FontWeight.w800)),
+              ),
+              const SizedBox(width: 4),
+              const Icon(Icons.chevron_right, color: _kTextSecondary, size: 20),
+            ],
           ),
         ),
       ),

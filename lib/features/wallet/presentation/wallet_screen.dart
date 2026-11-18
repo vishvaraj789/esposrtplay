@@ -1,230 +1,287 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../../core/theme/app_colors.dart';
+import '../../../core/utils/money.dart';
 import '../../auth/provider/auth_provider.dart';
 import '../provider/wallet_provider.dart';
 import '../repository/wallet_repository.dart';
+import 'add_money_sheet.dart';
 import 'transaction_screen.dart';
+import 'wallet_widgets.dart';
 import 'withdraw_screen.dart';
 
-const _kBg = Color(0xFF0F172A);
-const _kCard = Color(0xFF171821);
-const _kHairline = Color(0xFF2A2C38);
-const _kGold = Color(0xFFFFC24B);
-const _kGreen = Color(0xFF3DDC84);
-const _kTextSecondary = Color(0xFF9CA0AF);
-const _kBrandGradient = LinearGradient(
-  colors: [Color(0xFFFF6A3D), Color(0xFFFF3D5A)],
-  begin: Alignment.centerLeft,
-  end: Alignment.centerRight,
-);
+/// How many history rows the wallet screen shows before "See all".
+const _kRecentCount = 10;
 
-class WalletScreen extends ConsumerWidget {
+class WalletScreen extends ConsumerStatefulWidget {
   const WalletScreen({super.key});
 
-  void _showAddMoneySheet(BuildContext context, WidgetRef ref, String uid) {
-    final amountController = TextEditingController();
+  @override
+  ConsumerState<WalletScreen> createState() => _WalletScreenState();
+}
 
-    showModalBottomSheet(
-      context: context,
-      backgroundColor: _kCard,
-      shape: const RoundedRectangleBorder(borderRadius: BorderRadius.vertical(top: Radius.circular(20))),
-      builder: (ctx) {
-        return Padding(
-          padding: EdgeInsets.only(
-            left: 20, right: 20, top: 20,
-            bottom: 20 + MediaQuery.of(ctx).viewInsets.bottom,
-          ),
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              const Text('Add Money', style: TextStyle(color: Colors.white, fontSize: 18, fontWeight: FontWeight.w700)),
-              const SizedBox(height: 16),
-              TextField(
-                controller: amountController,
-                keyboardType: TextInputType.number,
-                style: const TextStyle(color: Colors.white),
-                decoration: InputDecoration(
-                  hintText: 'Enter amount',
-                  hintStyle: const TextStyle(color: _kTextSecondary),
-                  filled: true,
-                  fillColor: _kBg,
-                  border: OutlineInputBorder(borderRadius: BorderRadius.circular(12), borderSide: BorderSide.none),
-                ),
-              ),
-              const SizedBox(height: 8),
-              const Text(
-                'Payment gateway not yet integrated — this simulates a successful deposit.',
-                style: TextStyle(color: _kTextSecondary, fontSize: 11),
-              ),
-              const SizedBox(height: 16),
-              Consumer(
-                builder: (context, ref, _) {
-                  final state = ref.watch(depositControllerProvider);
-                  return SizedBox(
-                    height: 50,
-                    child: ElevatedButton(
-                      style: ElevatedButton.styleFrom(
-                        backgroundColor: const Color(0xFFFF3D5A),
-                        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
-                      ),
-                      onPressed: state.isLoading
-                          ? null
-                          : () async {
-                        final amount = num.tryParse(amountController.text.trim());
-                        if (amount == null || amount <= 0) return;
-                        final ok = await ref
-                            .read(depositControllerProvider.notifier)
-                            .deposit(uid: uid, amount: amount, method: 'UPI');
-                        if (ok && ctx.mounted) Navigator.pop(ctx);
-                      },
-                      child: state.isLoading
-                          ? const SizedBox(width: 20, height: 20, child: CircularProgressIndicator(strokeWidth: 2, color: Colors.white))
-                          : const Text('Add Money', style: TextStyle(color: Colors.white, fontWeight: FontWeight.w700)),
-                    ),
-                  );
-                },
-              ),
-            ],
-          ),
-        );
-      },
-    );
+class _WalletScreenState extends ConsumerState<WalletScreen> {
+  TransactionFilter _filter = TransactionFilter.all;
+
+  void _reload(String uid) {
+    ref.invalidate(walletBalanceProvider(uid));
+    ref.invalidate(walletPendingProvider(uid));
+    ref.invalidate(walletTransactionsProvider(uid));
   }
 
   @override
-  Widget build(BuildContext context, WidgetRef ref) {
-    final authState = ref.watch(authStateProvider);
-    final uid = authState.value?.uid;
+  Widget build(BuildContext context) {
+    final uid = ref.watch(authStateProvider).value?.uid;
 
     if (uid == null) {
       return const Scaffold(
-        backgroundColor: _kBg,
-        body: Center(child: Text('Please log in to view your wallet', style: TextStyle(color: _kTextSecondary))),
+        backgroundColor: AppColors.backgroundDark,
+        body: Center(
+          child: Text('Please log in to view your wallet', style: TextStyle(color: AppColors.textSecondary)),
+        ),
       );
     }
 
-    final balanceAsync = ref.watch(walletBalanceProvider(uid));
-    final transactionsAsync = ref.watch(walletTransactionsProvider(uid));
-
     return Scaffold(
-      backgroundColor: _kBg,
-      appBar: AppBar(title: const Text('Wallet'), backgroundColor: _kBg, elevation: 0),
-      body: SingleChildScrollView(
-        padding: const EdgeInsets.all(16),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
+      backgroundColor: AppColors.backgroundDark,
+      appBar: AppBar(title: const Text('Wallet'), backgroundColor: AppColors.backgroundDark, elevation: 0),
+      body: RefreshIndicator(
+        color: AppColors.pink,
+        onRefresh: () async {
+          _reload(uid);
+          try {
+            await ref.read(walletTransactionsProvider(uid).future);
+          } catch (_) {
+            // the error view below explains it; the spinner just stops
+          }
+        },
+        child: ListView(
+          physics: const AlwaysScrollableScrollPhysics(),
+          padding: const EdgeInsets.all(16),
           children: [
-            Container(
-              decoration: BoxDecoration(gradient: _kBrandGradient, borderRadius: BorderRadius.circular(18)),
-              padding: const EdgeInsets.all(20),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  const Text('Wallet Balance', style: TextStyle(color: Colors.white70, fontSize: 13)),
-                  const SizedBox(height: 6),
-                  balanceAsync.when(
-                    data: (balance) => Text('₹${balance.toStringAsFixed(2)}',
-                        style: const TextStyle(color: Colors.white, fontSize: 30, fontWeight: FontWeight.w800)),
-                    loading: () => const SizedBox(
-                        height: 30, width: 30, child: CircularProgressIndicator(color: Colors.white, strokeWidth: 2)),
-                    error: (e, _) => const Text('—', style: TextStyle(color: Colors.white, fontSize: 30)),
-                  ),
-                  const SizedBox(height: 18),
-                  Row(
-                    children: [
-                      Expanded(
-                        child: OutlinedButton.icon(
-                          onPressed: () => _showAddMoneySheet(context, ref, uid),
-                          icon: const Icon(Icons.add, color: Colors.white, size: 18),
-                          label: const Text('Add Money', style: TextStyle(color: Colors.white)),
-                          style: OutlinedButton.styleFrom(
-                            side: const BorderSide(color: Colors.white54),
-                            shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
-                            padding: const EdgeInsets.symmetric(vertical: 12),
-                          ),
-                        ),
-                      ),
-                      const SizedBox(width: 10),
-                      Expanded(
-                        child: OutlinedButton.icon(
-                          onPressed: () => Navigator.push(
-                            context,
-                            MaterialPageRoute(builder: (_) => const WithdrawScreen()),
-                          ),
-                          icon: const Icon(Icons.arrow_upward, color: Colors.white, size: 18),
-                          label: const Text('Withdraw', style: TextStyle(color: Colors.white)),
-                          style: OutlinedButton.styleFrom(
-                            side: const BorderSide(color: Colors.white54),
-                            shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
-                            padding: const EdgeInsets.symmetric(vertical: 12),
-                          ),
-                        ),
-                      ),
-                    ],
-                  ),
-                ],
-              ),
-            ),
+            _BalanceCard(uid: uid, onRetry: () => _reload(uid)),
             const SizedBox(height: 20),
+            _PendingSection(uid: uid),
             Row(
               mainAxisAlignment: MainAxisAlignment.spaceBetween,
               children: [
-                const Text('Recent Transactions', style: TextStyle(color: Colors.white, fontSize: 15, fontWeight: FontWeight.w700)),
+                const Text('Transaction History',
+                    style: TextStyle(color: Colors.white, fontSize: 15, fontWeight: FontWeight.w700)),
                 TextButton(
-                  onPressed: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const TransactionScreen())),
-                  child: const Text('See all', style: TextStyle(color: _kGold, fontSize: 12.5)),
+                  onPressed: () =>
+                      Navigator.push(context, MaterialPageRoute(builder: (_) => const TransactionScreen())),
+                  child: const Text('See all', style: TextStyle(color: AppColors.gold, fontSize: 12.5)),
                 ),
               ],
             ),
-            const SizedBox(height: 8),
-            transactionsAsync.when(
-              loading: () => const Padding(padding: EdgeInsets.all(20), child: Center(child: CircularProgressIndicator())),
-              error: (e, _) => Text('Error: $e', style: const TextStyle(color: Colors.redAccent)),
-              data: (transactions) {
-                if (transactions.isEmpty) {
-                  return const Padding(
-                    padding: EdgeInsets.all(20),
-                    child: Center(child: Text('No transactions yet', style: TextStyle(color: _kTextSecondary))),
-                  );
-                }
-                return Column(
-                  children: transactions.take(5).map((t) => _transactionTile(t)).toList(),
-                );
-              },
-            ),
+            TransactionFilterBar(selected: _filter, onChanged: (f) => setState(() => _filter = f)),
+            const SizedBox(height: 12),
+            _History(uid: uid, filter: _filter, onRetry: () => _reload(uid)),
           ],
         ),
       ),
     );
   }
+}
 
-  Widget _transactionTile(WalletTransaction t) {
-    final color = t.isCredit ? _kGreen : Colors.redAccent;
-    final sign = t.isCredit ? '+' : '-';
+// ------------------------------------------------------------ balance card
+
+class _BalanceCard extends ConsumerWidget {
+  final String uid;
+  final VoidCallback onRetry;
+  const _BalanceCard({required this.uid, required this.onRetry});
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final balance = ref.watch(walletMoneyProvider(uid));
+    final pending = ref.watch(walletPendingProvider(uid)).value ?? const <WalletTransaction>[];
+
+    // A pending withdrawal has already been taken out of the balance and is held.
+    final held = pending
+        .where((t) => t.type == TransactionType.withdrawal)
+        .fold<Money>(const Money.zero(), (sum, t) => sum + t.money);
+
+    final canWithdraw = balance.value?.isPositive ?? false;
 
     return Container(
-      margin: const EdgeInsets.only(bottom: 8),
-      decoration: BoxDecoration(color: _kCard, borderRadius: BorderRadius.circular(12), border: Border.all(color: _kHairline)),
-      padding: const EdgeInsets.all(12),
-      child: Row(
+      decoration: BoxDecoration(gradient: AppColors.brandGradient, borderRadius: BorderRadius.circular(18)),
+      padding: const EdgeInsets.all(20),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Icon(t.isCredit ? Icons.arrow_downward : Icons.arrow_upward, color: color, size: 18),
-          const SizedBox(width: 10),
-          Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
+          const Text('Available balance', style: TextStyle(color: Colors.white70, fontSize: 13)),
+          const SizedBox(height: 6),
+          balance.when(
+            data: (m) => Semantics(
+              label: 'Available balance ${m.formatted}',
+              child: FittedBox(
+                fit: BoxFit.scaleDown,
+                alignment: Alignment.centerLeft,
+                child: Text(m.formatted,
+                    style: const TextStyle(
+                        color: Colors.white, fontSize: 34, fontWeight: FontWeight.w800, letterSpacing: -0.5)),
+              ),
+            ),
+            loading: () => Container(
+              height: 38,
+              width: 150,
+              decoration: BoxDecoration(color: Colors.white24, borderRadius: BorderRadius.circular(8)),
+            ),
+            error: (e, _) => Row(
               children: [
-                Text(t.description, style: const TextStyle(color: Colors.white, fontSize: 13), overflow: TextOverflow.ellipsis),
-                Text('${t.createdAt.day}/${t.createdAt.month}/${t.createdAt.year}',
-                    style: const TextStyle(color: _kTextSecondary, fontSize: 10.5)),
+                const Expanded(
+                  child: Text('Couldn’t load balance', style: TextStyle(color: Colors.white, fontSize: 16)),
+                ),
+                TextButton.icon(
+                  onPressed: onRetry,
+                  icon: const Icon(Icons.refresh_rounded, color: Colors.white, size: 18),
+                  label: const Text('Retry', style: TextStyle(color: Colors.white)),
+                ),
               ],
             ),
           ),
-          Text('$sign₹${t.amount.toStringAsFixed(2)}', style: TextStyle(color: color, fontWeight: FontWeight.w700)),
+          if (held.isPositive) ...[
+            const SizedBox(height: 6),
+            Row(
+              children: [
+                const Icon(Icons.lock_clock_outlined, color: Colors.white70, size: 14),
+                const SizedBox(width: 6),
+                Text('${held.formatted} held for pending withdrawal',
+                    style: const TextStyle(color: Colors.white70, fontSize: 12)),
+              ],
+            ),
+          ],
+          const SizedBox(height: 18),
+          Row(
+            children: [
+              Expanded(
+                child: ElevatedButton.icon(
+                  onPressed: () => showAddMoneySheet(context),
+                  icon: const Icon(Icons.add, color: AppColors.pink, size: 18),
+                  label: const Text('Add Money',
+                      style: TextStyle(color: AppColors.pink, fontWeight: FontWeight.w700)),
+                  style: ElevatedButton.styleFrom(
+                    backgroundColor: Colors.white,
+                    elevation: 0,
+                    padding: const EdgeInsets.symmetric(vertical: 13),
+                    shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+                  ),
+                ),
+              ),
+              const SizedBox(width: 10),
+              Expanded(
+                child: OutlinedButton.icon(
+                  onPressed: canWithdraw
+                      ? () => Navigator.push(context, MaterialPageRoute(builder: (_) => const WithdrawScreen()))
+                      : null,
+                  icon: Icon(Icons.north_east_rounded, color: canWithdraw ? Colors.white : Colors.white38, size: 18),
+                  label: Text('Withdraw',
+                      style: TextStyle(color: canWithdraw ? Colors.white : Colors.white38, fontWeight: FontWeight.w700)),
+                  style: OutlinedButton.styleFrom(
+                    side: BorderSide(color: canWithdraw ? Colors.white70 : Colors.white24),
+                    padding: const EdgeInsets.symmetric(vertical: 13),
+                    shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+                  ),
+                ),
+              ),
+            ],
+          ),
         ],
       ),
+    );
+  }
+}
+
+// ------------------------------------------------------------------ pending
+
+/// Money that is waiting on a decision: withdrawals held until an admin pays
+/// them out, and manual deposits waiting for approval. Hidden when there are none.
+class _PendingSection extends ConsumerWidget {
+  final String uid;
+  const _PendingSection({required this.uid});
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final pending = ref.watch(walletPendingProvider(uid));
+
+    return pending.when(
+      loading: () => const SizedBox.shrink(),
+      error: (_, __) => const SizedBox.shrink(), // the history below shows the retryable error
+      data: (items) {
+        if (items.isEmpty) return const SizedBox.shrink();
+        final hasWithdrawal = items.any((t) => t.type == TransactionType.withdrawal);
+        return Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Row(
+              children: [
+                const Text('Pending', style: TextStyle(color: Colors.white, fontSize: 15, fontWeight: FontWeight.w700)),
+                const SizedBox(width: 8),
+                Container(
+                  padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 1),
+                  decoration: BoxDecoration(
+                    color: AppColors.gold.withOpacity(0.18),
+                    borderRadius: BorderRadius.circular(20),
+                  ),
+                  child: Text('${items.length}',
+                      style: const TextStyle(color: AppColors.gold, fontSize: 11.5, fontWeight: FontWeight.w800)),
+                ),
+              ],
+            ),
+            if (hasWithdrawal) ...[
+              const SizedBox(height: 4),
+              const Text(
+                'Withdrawals are held until we send the money. If one is rejected, the amount returns to your balance.',
+                style: TextStyle(color: AppColors.textSecondary, fontSize: 11.5),
+              ),
+            ],
+            const SizedBox(height: 10),
+            for (final t in items) WalletTransactionTile(t),
+            const SizedBox(height: 12),
+          ],
+        );
+      },
+    );
+  }
+}
+
+// ------------------------------------------------------------------ history
+
+class _History extends ConsumerWidget {
+  final String uid;
+  final TransactionFilter filter;
+  final VoidCallback onRetry;
+  const _History({required this.uid, required this.filter, required this.onRetry});
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final transactions = ref.watch(walletTransactionsProvider(uid));
+
+    return transactions.when(
+      loading: () => const WalletSkeletonList(),
+      error: (e, _) => WalletErrorView(error: e, onRetry: onRetry),
+      data: (all) {
+        final filtered = filter.apply(all);
+        if (filtered.isEmpty) {
+          return WalletEmptyView(
+            message: all.isEmpty ? 'No transactions yet' : 'No ${filter.label.toLowerCase()} transactions',
+          );
+        }
+        final shown = filtered.take(_kRecentCount).toList();
+        return Column(
+          children: [
+            for (final t in shown) WalletTransactionTile(t),
+            if (filtered.length > shown.length)
+              TextButton(
+                onPressed: () =>
+                    Navigator.push(context, MaterialPageRoute(builder: (_) => const TransactionScreen())),
+                child: Text('View all ${filtered.length} transactions',
+                    style: const TextStyle(color: AppColors.gold)),
+              ),
+          ],
+        );
+      },
     );
   }
 }

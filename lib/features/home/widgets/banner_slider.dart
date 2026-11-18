@@ -41,7 +41,7 @@ class _BannerSliderState extends State<BannerSlider> {
     return Column(
       children: [
         SizedBox(
-          height: 210,
+          height: 180,
           child: PageView.builder(
             controller: _controller,
             itemCount: widget.banners.length,
@@ -49,7 +49,7 @@ class _BannerSliderState extends State<BannerSlider> {
             itemBuilder: (context, i) => _buildBanner(widget.banners[i]),
           ),
         ),
-        const SizedBox(height: 10),
+        const SizedBox(height: 8),
         Row(
           mainAxisAlignment: MainAxisAlignment.center,
           children: List.generate(
@@ -63,7 +63,7 @@ class _BannerSliderState extends State<BannerSlider> {
 
   Widget _buildBanner(BannerItem banner) {
     return Container(
-      height: 210,
+      height: 180,
       decoration: BoxDecoration(
         borderRadius: BorderRadius.circular(18),
         gradient: const LinearGradient(

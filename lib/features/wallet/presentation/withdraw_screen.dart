@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../auth/provider/auth_provider.dart';
+import '../../../core/utils/money.dart';
 import '../provider/wallet_provider.dart';
 
 const _kBg = Color(0xFF0F172A);
@@ -39,7 +40,6 @@ class _WithdrawScreenState extends ConsumerState<WithdrawScreen> {
     }
 
     final ok = await ref.read(withdrawControllerProvider.notifier).withdraw(
-      uid: uid,
       amount: amount,
       destination: _upiController.text.trim(),
     );
@@ -48,13 +48,13 @@ class _WithdrawScreenState extends ConsumerState<WithdrawScreen> {
 
     if (ok) {
       ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('Withdrawal successful')),
+        const SnackBar(content: Text('Withdrawal requested. It will be sent to your UPI ID after review.')),
       );
       Navigator.pop(context);
     } else {
       final error = ref.read(withdrawControllerProvider).error;
       ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text('Withdrawal failed: $error')),
+        SnackBar(content: Text('Withdrawal failed: ${error.toString().replaceFirst('Exception: ', '')}')),
       );
     }
   }
@@ -86,7 +86,7 @@ class _WithdrawScreenState extends ConsumerState<WithdrawScreen> {
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
-                Text('Available balance: ₹${balance.toStringAsFixed(2)}',
+                Text('Available balance: ${Money.fromRupees(balance).formatted}',
                     style: const TextStyle(color: _kTextSecondary, fontSize: 13)),
                 const SizedBox(height: 20),
                 TextFormField(
@@ -112,7 +112,9 @@ class _WithdrawScreenState extends ConsumerState<WithdrawScreen> {
                   style: const TextStyle(color: Colors.white),
                   decoration: InputDecoration(
                     labelText: 'UPI ID',
-                    hintText: 'yourname@upi',
+                    helperText: 'For example name@okhdfcbank',
+                    helperStyle: const TextStyle(color: _kTextSecondary, fontSize: 11),
+                    hintText: 'yourname@okhdfcbank',
                     labelStyle: const TextStyle(color: _kTextSecondary),
                     hintStyle: const TextStyle(color: _kTextSecondary),
                     filled: true,

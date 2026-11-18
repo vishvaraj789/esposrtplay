@@ -5,6 +5,7 @@ import 'package:go_router/go_router.dart';
 import '../../../core/theme/app_colors.dart';
 import '../../../routes/route_names.dart';
 import '../../tournaments/model/tournament_model.dart';
+import '../widgets/delete_tournament.dart';
 import '../provider/tournament_admin_provider.dart';
 import '../widgets/tournament_tile.dart';
 
@@ -80,7 +81,7 @@ class _AdminTournamentsScreenState extends ConsumerState<AdminTournamentsScreen>
                       onTap: () => context.push(Routes.adminTournamentEditPath(t.id)),
                       onEdit: () => context.push(Routes.adminTournamentEditPath(t.id)),
                       onTogglePublish: () => _togglePublish(t),
-                      onDelete: () => _delete(t.id, t.name),
+                      onDelete: () => confirmAndDeleteTournament(context, ref, t),
                     );
                   },
                 );
@@ -100,24 +101,6 @@ class _AdminTournamentsScreenState extends ConsumerState<AdminTournamentsScreen>
           ? (t.isPublished ? '${t.name} moved to drafts' : '${t.name} is now published')
           : 'Could not update tournament'),
     ));
-  }
-
-  Future<void> _delete(String id, String name) async {
-    final messenger = ScaffoldMessenger.of(context);
-    final confirmed = await showDialog<bool>(
-      context: context,
-      builder: (dialogContext) => AlertDialog(
-        title: const Text('Delete tournament?'),
-        content: Text('$name, its team registrations and its banner will be permanently removed.'),
-        actions: [
-          TextButton(onPressed: () => Navigator.pop(dialogContext, false), child: const Text('Cancel')),
-          TextButton(onPressed: () => Navigator.pop(dialogContext, true), child: const Text('Delete')),
-        ],
-      ),
-    );
-    if (confirmed != true) return;
-    final ok = await ref.read(tournamentAdminActionsControllerProvider.notifier).delete(id);
-    messenger.showSnackBar(SnackBar(content: Text(ok ? 'Tournament deleted' : 'Could not delete tournament')));
   }
 }
 

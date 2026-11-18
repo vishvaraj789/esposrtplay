@@ -109,11 +109,8 @@ final quickActionsProvider = Provider<List<QuickAction>>((ref) {
   return const [
     QuickAction(icon: Icons.emoji_events, color: Color(0xFFFFC24B), label: 'Tournaments', route: Routes.tournaments),
     QuickAction(icon: Icons.groups, color: Color(0xFF3DDC84), label: 'My Team', route: Routes.teams),
-    QuickAction(icon: Icons.search, color: Color(0xFF3DA9FC), label: 'Find Players'),
-    QuickAction(icon: Icons.account_balance_wallet, color: Color(0xFFFFC24B), label: 'Wallet', route: Routes.wallet),
-    QuickAction(icon: Icons.card_giftcard, color: Color(0xFFFF3D5A), label: 'Rewards'),
     QuickAction(icon: Icons.podcasts, color: Color(0xFFE23744), label: 'Live Match', route: Routes.matches),
-    QuickAction(icon: Icons.history, color: Color(0xFF3DA9FC), label: 'History', route: Routes.walletTransactions),
-    QuickAction(icon: Icons.headset_mic, color: Color(0xFF8B5CF6), label: 'Support'),
+    QuickAction(icon: Icons.history, color: Color(0xFF3DA9FC), label: 'History', route: Routes.matchHistory),
+    QuickAction(icon: Icons.headset_mic, color: Color(0xFF8B5CF6), label: 'Support', route: Routes.support),
   ];
 });

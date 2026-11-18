@@ -4,36 +4,89 @@ import 'package:go_router/go_router.dart';
 
 import '../../../core/theme/app_colors.dart';
 import '../../../routes/route_names.dart';
-import '../../matches/models/match_model.dart';
-import '../../matches/provider/match_provider.dart';
-import '../../matches/widgets/match_card.dart';
+import '../models/match_admin_model.dart';
+import '../provider/match_admin_provider.dart';
+import '../provider/tournament_admin_provider.dart';
+import '../widgets/match_admin_widgets.dart';
 
-class AdminMatchesScreen extends ConsumerStatefulWidget {
+class AdminMatchesScreen extends ConsumerWidget {
   const AdminMatchesScreen({super.key});
-  @override
-  ConsumerState<AdminMatchesScreen> createState() => _AdminMatchesScreenState();
-}
 
-class _AdminMatchesScreenState extends ConsumerState<AdminMatchesScreen> {
-  MatchStatus? _filter;
   @override
-  Widget build(BuildContext context) {
-    final matches = ref.watch(allMatchesProvider);
+  Widget build(BuildContext context, WidgetRef ref) {
+    final tab = ref.watch(matchTabProvider);
+    final counts = ref.watch(matchCountsProvider);
+    final matchesAsync = ref.watch(matchesForTabProvider);
+    final tournaments = ref.watch(allTournamentsAdminProvider).value ?? const [];
+    final names = {for (final t in tournaments) t.id: t.name};
+
     return Scaffold(
       backgroundColor: AppColors.backgroundDark,
-      appBar: AppBar(backgroundColor: AppColors.backgroundDark, title: const Text('Manage Matches')),
-      floatingActionButton: FloatingActionButton.extended(onPressed: () => context.push(Routes.adminMatchCreate), icon: const Icon(Icons.add), label: const Text('Create')),
-      body: Column(children: [
-        SizedBox(height: 54, child: ListView(scrollDirection: Axis.horizontal, padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8), children: [
-          _filterChip('All', null), ...MatchStatus.values.map((status) => _filterChip(status.name, status)),
-        ])),
-        Expanded(child: matches.when(
-          loading: () => const Center(child: CircularProgressIndicator()),
-          error: (error, _) => Center(child: Text('Could not load matches: $error', style: const TextStyle(color: Colors.redAccent))),
-          data: (items) { final visible = _filter == null ? items : items.where((item) => item.status == _filter).toList(); return visible.isEmpty ? const Center(child: Text('No matches found', style: TextStyle(color: Colors.white60))) : ListView.separated(padding: const EdgeInsets.fromLTRB(16, 4, 16, 90), itemCount: visible.length, separatorBuilder: (_, __) => const SizedBox(height: 10), itemBuilder: (_, index) => MatchCard(match: visible[index], onTap: () => context.push(Routes.adminMatchManagePath(visible[index].id)))); },
-        )),
-      ]),
+      appBar: AppBar(backgroundColor: AppColors.backgroundDark, elevation: 0, title: const Text('Matches')),
+      floatingActionButton: FloatingActionButton.extended(
+        onPressed: () => context.push(Routes.adminMatchCreate),
+        icon: const Icon(Icons.add),
+        label: const Text('Create'),
+      ),
+      body: Column(
+        children: [
+          SizedBox(
+            height: 48,
+            child: ListView(
+              scrollDirection: Axis.horizontal,
+              padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 6),
+              children: MatchStatus.values.map((s) {
+                final selected = tab == s;
+                return Padding(
+                  padding: const EdgeInsets.only(right: 8),
+                  child: ChoiceChip(
+                    label: Text('${statusLabel(s)} (${counts[s] ?? 0})'),
+                    selected: selected,
+                    onSelected: (_) => ref.read(matchTabProvider.notifier).setTab(s),
+                    selectedColor: AppColors.primary,
+                    backgroundColor: AppColors.card,
+                    labelStyle: TextStyle(
+                      color: selected ? Colors.white : AppColors.textSecondary,
+                      fontSize: 12.5,
+                    ),
+                  ),
+                );
+              }).toList(),
+            ),
+          ),
+          Expanded(
+            child: matchesAsync.when(
+              loading: () => const Center(child: CircularProgressIndicator(color: AppColors.secondary)),
+              error: (e, _) => Center(
+                child: Padding(
+                  padding: const EdgeInsets.all(24),
+                  child: Text('Could not load matches: $e',
+                      textAlign: TextAlign.center, style: const TextStyle(color: Colors.redAccent)),
+                ),
+              ),
+              data: (matches) {
+                if (matches.isEmpty) {
+                  return Center(
+                    child: Text('No ${tab.name} matches', style: TextStyle(color: AppColors.textSecondary)),
+                  );
+                }
+                return ListView.builder(
+                  padding: const EdgeInsets.fromLTRB(16, 4, 16, 90),
+                  itemCount: matches.length,
+                  itemBuilder: (context, i) {
+                    final m = matches[i];
+                    return ManagedMatchCard(
+                      match: m,
+                      tournamentName: names[m.tournamentId] ?? 'Unknown tournament',
+                      onTap: () => context.push(Routes.adminMatchManagePath(m.id)),
+                    );
+                  },
+                );
+              },
+            ),
+          ),
+        ],
+      ),
     );
   }
-  Widget _filterChip(String label, MatchStatus? status) { final active = status == _filter; return Padding(padding: const EdgeInsets.only(right: 8), child: ChoiceChip(label: Text(label), selected: active, onSelected: (_) => setState(() => _filter = status))); }
 }

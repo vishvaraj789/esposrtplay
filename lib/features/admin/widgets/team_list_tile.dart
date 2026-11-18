@@ -13,55 +13,58 @@ class TeamListTile extends StatelessWidget {
   Widget build(BuildContext context) {
     final suspended = team.isSuspended;
 
-    return Container(
-      margin: const EdgeInsets.only(bottom: 8),
-      decoration: BoxDecoration(
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 8),
+      child: Material(
         color: AppColors.card,
-        borderRadius: BorderRadius.circular(12),
-        border: Border.all(color: suspended ? AppColors.danger.withValues(alpha: 0.5) : AppColors.hairline),
-      ),
-      child: ListTile(
-        onTap: onTap,
-        leading: CircleAvatar(
-          backgroundColor: AppColors.hairline,
-          backgroundImage: team.logoUrl != null && team.logoUrl!.isNotEmpty ? NetworkImage(team.logoUrl!) : null,
-          child: team.logoUrl == null || team.logoUrl!.isEmpty
-              ? const Icon(Icons.shield, color: Colors.white54, size: 18)
-              : null,
+        clipBehavior: Clip.antiAlias,
+        shape: RoundedRectangleBorder(
+          borderRadius: BorderRadius.circular(12),
+          side: BorderSide(color: suspended ? AppColors.danger.withValues(alpha: 0.5) : AppColors.hairline),
         ),
-        title: Row(
-          children: [
-            Flexible(
-              child: Text(
-                team.name,
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-                style: const TextStyle(color: Colors.white, fontWeight: FontWeight.w600),
+        child: ListTile(
+          onTap: onTap,
+          leading: CircleAvatar(
+            backgroundColor: AppColors.hairline,
+            backgroundImage: team.logoUrl != null && team.logoUrl!.isNotEmpty ? NetworkImage(team.logoUrl!) : null,
+            child: team.logoUrl == null || team.logoUrl!.isEmpty
+                ? const Icon(Icons.shield, color: Colors.white54, size: 18)
+                : null,
+          ),
+          title: Row(
+            children: [
+              Flexible(
+                child: Text(
+                  team.name,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: const TextStyle(color: Colors.white, fontWeight: FontWeight.w600),
+                ),
               ),
-            ),
-            if (team.verified) ...[
-              const SizedBox(width: 4),
-              const Icon(Icons.verified, color: AppColors.secondary, size: 15),
+              if (team.verified) ...[
+                const SizedBox(width: 4),
+                const Icon(Icons.verified, color: AppColors.secondary, size: 15),
+              ],
             ],
-          ],
-        ),
-        subtitle: Text(
-          '[${team.tag}] · ${team.memberUids.length}/${team.maxMembers} members',
-          style: TextStyle(color: AppColors.textSecondary, fontSize: 12),
-        ),
-        trailing: suspended
-            ? Container(
-          padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
-          decoration: BoxDecoration(
-            color: AppColors.danger.withValues(alpha: 0.15),
-            borderRadius: BorderRadius.circular(6),
           ),
-          child: const Text(
-            'SUSPENDED',
-            style: TextStyle(color: AppColors.danger, fontSize: 9.5, fontWeight: FontWeight.w800),
+          subtitle: Text(
+            '[${team.tag}] · ${team.memberUids.length}/${team.maxMembers} members',
+            style: TextStyle(color: AppColors.textSecondary, fontSize: 12),
           ),
-        )
-            : Icon(Icons.chevron_right, color: AppColors.textSecondary),
+          trailing: suspended
+              ? Container(
+            padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+            decoration: BoxDecoration(
+              color: AppColors.danger.withValues(alpha: 0.15),
+              borderRadius: BorderRadius.circular(6),
+            ),
+            child: const Text(
+              'SUSPENDED',
+              style: TextStyle(color: AppColors.danger, fontSize: 9.5, fontWeight: FontWeight.w800),
+            ),
+          )
+              : Icon(Icons.chevron_right, color: AppColors.textSecondary),
+        ),
       ),
     );
   }

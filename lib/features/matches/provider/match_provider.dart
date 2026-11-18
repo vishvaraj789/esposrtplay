@@ -1,5 +1,7 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../auth/provider/auth_provider.dart';
+import '../../tournaments/provider/tournament_provider.dart';
 import '../models/match_model.dart';
 import '../repository/match_repository.dart';
 
@@ -17,6 +19,25 @@ final liveMatchesProvider = StreamProvider<List<MatchModel>>((ref) {
 
 final allMatchesProvider = StreamProvider<List<MatchModel>>((ref) {
   return ref.watch(matchRepositoryProvider).watchAllMatches();
+});
+
+/// Matches for one set of participant ids (comma-joined so the key compares by value).
+final participantMatchesProvider = StreamProvider.family<List<MatchModel>, String>((ref, key) {
+  return ref.watch(matchRepositoryProvider).watchMatchesForParticipants(key.split(',').toSet());
+});
+
+/// "My Matches": every match the signed-in player is in, through any of their
+/// teams or as a solo entrant. Unsorted; the screen groups and sorts it.
+final myMatchesProvider = Provider<AsyncValue<List<MatchModel>>>((ref) {
+  final uid = ref.watch(authStateProvider).value?.uid;
+  if (uid == null) return const AsyncData(<MatchModel>[]);
+
+  final teams = ref.watch(userTeamsProvider(uid));
+  if (teams.hasError) return AsyncError(teams.error!, teams.stackTrace!);
+  if (!teams.hasValue) return const AsyncLoading();
+
+  final ids = <String>{uid, ...teams.value!.map((t) => t.id)}.toList()..sort();
+  return ref.watch(participantMatchesProvider(ids.join(',')));
 });
 
 final tournamentMatchesProvider = StreamProvider.family<List<MatchModel>, String>((ref, tournamentId) {

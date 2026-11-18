@@ -4,7 +4,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import '../../../routes/route_names.dart';
-import '../../auth/provider/auth_provider.dart';
+import '../../settings/widgets/logout_dialog.dart';
 
 import '../provider/profile_provider.dart';
 import '../widgets/stats_card.dart';
@@ -14,49 +14,6 @@ import '../widgets/stats_card.dart';
 class ProfileScreen extends ConsumerWidget {
   const ProfileScreen({super.key});
 
-  Future<void> _confirmLogout(BuildContext context, WidgetRef ref) async {
-    final confirmed = await showDialog<bool>(
-      context: context,
-      builder: (dialogContext) => AlertDialog(
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
-        title: const Text('Logout'),
-        content: const Text('Are you sure you want to logout?'),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.of(dialogContext).pop(false),
-            child: const Text('Cancel'),
-          ),
-          FilledButton(
-            onPressed: () => Navigator.of(dialogContext).pop(true),
-            style: FilledButton.styleFrom(backgroundColor: Colors.red),
-            child: const Text('Logout'),
-          ),
-        ],
-      ),
-    );
-
-    if (confirmed != true) return;
-
-    // Grab this before the await: after sign-out the router replaces this
-    // screen, so `context` won't be usable afterwards.
-    // Grab these before the await: after sign-out this screen is removed,
-    // so `context` won't be usable afterwards.
-    final messenger = ScaffoldMessenger.of(context);
-    final router = GoRouter.of(context);
-
-    try {
-      await ref.read(authRepositoryProvider).signOut();
-      router.go(Routes.login);
-    } catch (e) {
-      messenger.showSnackBar(
-        SnackBar(
-          behavior: SnackBarBehavior.floating,
-          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
-          content: Text('Logout failed: $e'),
-        ),
-      );
-    }
-  }
   String _initials(String nickname) {
     final trimmed = nickname.trim();
     if (trimmed.isEmpty) return '?';
@@ -211,36 +168,44 @@ class ProfileScreen extends ConsumerWidget {
                           icon: Icons.edit_outlined,
                           iconColor: colorScheme.primary,
                           title: 'Edit Profile',
-                          onTap: () {
-                            // TODO: navigate to edit_profile_screen.dart once it's wired into app_router.dart.
-                          },
+                          onTap: () => context.push(Routes.profileEdit),
                         ),
                         const Divider(height: 1, indent: 56),
                         _ProfileTile(
                           icon: Icons.emoji_events_outlined,
                           iconColor: colorScheme.primary,
                           title: 'Achievements',
-                          onTap: () {
-                            // TODO: navigate to achievements_screen.dart once it's wired into app_router.dart.
-                          },
+                          onTap: () => context.push(Routes.profileAchievements),
                         ),
                         const Divider(height: 1, indent: 56),
                         _ProfileTile(
                           icon: Icons.history,
                           iconColor: colorScheme.primary,
                           title: 'Match History',
-                          onTap: () {
-                            // TODO: navigate to match history screen.
-                          },
+                          onTap: () => context.push(Routes.matchHistory),
+                        ),
+                        const Divider(height: 1, indent: 56),
+                        _ProfileTile(
+                          icon: Icons.flag_outlined,
+                          iconColor: colorScheme.primary,
+                          title: 'Reports & Complaints',
+                          subtitle: 'Report a problem or track your reports',
+                          onTap: () => context.push(Routes.reports),
+                        ),
+                        const Divider(height: 1, indent: 56),
+                        _ProfileTile(
+                          icon: Icons.support_agent,
+                          iconColor: colorScheme.primary,
+                          title: 'Help & Support',
+                          subtitle: 'Contact support, appeals and quick answers',
+                          onTap: () => context.push(Routes.support),
                         ),
                         const Divider(height: 1, indent: 56),
                         _ProfileTile(
                           icon: Icons.settings_outlined,
                           iconColor: colorScheme.primary,
                           title: 'Settings',
-                          onTap: () {
-                            // TODO: navigate to settings screen.
-                          },
+                          onTap: () => context.push(Routes.settings),
                         ),
                       ],
                     ),
@@ -248,7 +213,7 @@ class ProfileScreen extends ConsumerWidget {
                     SizedBox(
                       width: double.infinity,
                       child: OutlinedButton.icon(
-                        onPressed: () => _confirmLogout(context, ref),
+                        onPressed: () => confirmAndLogout(context, ref),
                         style: OutlinedButton.styleFrom(
                           foregroundColor: Colors.red,
                           side: const BorderSide(color: Colors.red),

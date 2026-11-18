@@ -1,5 +1,7 @@
 import 'package:cloud_firestore/cloud_firestore.dart';
+import 'package:cloud_functions/cloud_functions.dart';
 
+import '../model/registration_models.dart';
 import '../model/tournament_model.dart';
 
 class TournamentRepository {
@@ -19,6 +21,11 @@ class TournamentRepository {
     Query<Map<String, dynamic>> query = _tournaments.orderBy('startTime');
     if (status != null) {
       query = query.where('status', isEqualTo: status.name);
+      // Live and upcoming lists are short-lived; cap them so the first load
+      // stays small. (Completed/cancelled are left as they were.)
+      if (status == TournamentStatus.live || status == TournamentStatus.upcoming) {
+        query = query.limit(50);
+      }
     }
     // Drafts are admin-only: hide them from every player-facing list.
     return query.snapshots().map(
@@ -50,41 +57,71 @@ class TournamentRepository {
         .map((snap) => snap.docs.map((d) => TeamRegistration.fromFirestore(d.id, d.data())).toList());
   }
 
-  Future<void> registerTeam({
-    required String tournamentId,
-    required String teamId,
-    required String teamName,
-    String? logoUrl,
-  }) async {
-    final tournamentRef = _tournaments.doc(tournamentId);
+  FirebaseFunctions get _functions => FirebaseFunctions.instanceFor(region: 'asia-south1');
 
-    await _firestore.runTransaction((txn) async {
-      final snap = await txn.get(tournamentRef);
-      final data = snap.data();
-      if (data == null) throw Exception('Tournament not found');
+  /// Asks the server what would stop this entry from registering, without
+  /// registering. Free Fire UIDs, team size, duplicates and the
+  /// registration window are all judged on the server, never trusted from here.
+  /// [teamId] is ignored for Solo tournaments (the player is the entry).
+  Future<RegistrationCheck> checkEligibility({required String tournamentId, String? teamId}) async {
+    try {
+      final result = await _functions
+          .httpsCallable('joinTournament')
+          .call({'tournamentId': tournamentId, 'teamId': teamId, 'dryRun': true});
+      return RegistrationCheck.fromMap(Map<String, dynamic>.from(result.data as Map));
+    } on FirebaseFunctionsException catch (e) {
+      throw Exception(e.message ?? 'Could not check eligibility.');
+    }
+  }
 
-      final current = data['currentParticipants'] ?? 0;
-      final max = data['maxParticipants'] ?? 0;
-      if (current >= max) throw Exception('Tournament is full');
+  /// Registers. The server re-runs every check and takes
+  /// the slot in one transaction. Returns the registration id (the team id, or
+  /// the player's uid in Solo).
+  Future<String> joinTournament({required String tournamentId, String? teamId}) async {
+    try {
+      final result = await _functions
+          .httpsCallable('joinTournament')
+          .call({'tournamentId': tournamentId, 'teamId': teamId});
+      final data = Map<String, dynamic>.from(result.data as Map);
+      return data['registrationId'] as String;
+    } on FirebaseFunctionsException catch (e) {
+      throw Exception(e.message ?? 'Could not register.');
+    }
+  }
 
-      if (data['isPublished'] == false) throw Exception('This tournament is not open yet');
-      final now = DateTime.now();
-      final regStart = (data['registrationStart'] as Timestamp?)?.toDate();
-      final regEnd = (data['registrationEnd'] as Timestamp?)?.toDate();
-      if (regStart != null && now.isBefore(regStart)) throw Exception('Registration has not started yet');
-      if (regEnd != null && now.isAfter(regEnd)) throw Exception('Registration is closed');
+  /// Cancels while the window allows. The server frees the slot.
+  Future<void> cancelRegistration({required String tournamentId, required String registrationId}) async {
+    try {
+      await _functions
+          .httpsCallable('cancelRegistration')
+          .call({'tournamentId': tournamentId, 'registrationId': registrationId});
+    } on FirebaseFunctionsException catch (e) {
+      throw Exception(e.message ?? 'Could not cancel the registration.');
+    }
+  }
 
-      final regRef = tournamentRef.collection('registrations').doc(teamId);
-      final existing = await txn.get(regRef);
-      if (existing.exists) throw Exception('Team already registered');
+  Stream<TeamRegistration?> watchRegistration(String tournamentId, String registrationId) {
+    return _tournaments
+        .doc(tournamentId)
+        .collection('registrations')
+        .doc(registrationId)
+        .snapshots()
+        .map((doc) => doc.exists ? TeamRegistration.fromFirestore(doc.id, doc.data()!) : null);
+  }
 
-      txn.set(regRef, {
-        'teamName': teamName,
-        'logoUrl': logoUrl,
-        'checkedIn': false,
-        'registeredAt': FieldValue.serverTimestamp(),
-      });
-      txn.update(tournamentRef, {'currentParticipants': current + 1});
+  /// Players with their Free Fire UIDs. Only team members and admins can read
+  /// this document (Firestore rules), so it errors for everyone else.
+  Stream<List<RosterMember>> watchRoster(String tournamentId, String registrationId) {
+    return _tournaments
+        .doc(tournamentId)
+        .collection('registrations')
+        .doc(registrationId)
+        .collection('private')
+        .doc('roster')
+        .snapshots()
+        .map((doc) {
+      final raw = (doc.data()?['members'] as List?) ?? const [];
+      return raw.map((m) => RosterMember.fromMap(Map<String, dynamic>.from(m as Map))).toList();
     });
   }
 

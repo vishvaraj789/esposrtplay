@@ -7,6 +7,9 @@ import '../../../core/widgets/app_dialog.dart';
 import '../../../routes/route_names.dart';
 import '../../auth/provider/auth_provider.dart';
 import '../models/admin_stats_model.dart';
+import '../../reports/provider/report_provider.dart';
+import '../../support/models/support_models.dart';
+import '../../support/provider/support_provider.dart';
 import '../provider/admin_provider.dart';
 import '../widgets/admin_action_button.dart';
 import '../widgets/announcement_card.dart';
@@ -50,6 +53,11 @@ class AdminDashboardScreen extends ConsumerWidget {
     final statsAsync = ref.watch(dashboardStatsProvider);
     final activityAsync = ref.watch(recentActivityProvider);
     final announcementsAsync = ref.watch(announcementsProvider);
+    final openReports = ref.watch(openReportsCountProvider);
+    final waitingTickets =
+        (ref.watch(allTicketsProvider).value ?? const <SupportTicket>[]).where((t) => t.status == TicketStatus.open).length;
+    final openAppeals = (ref.watch(allAppealsProvider).value ?? const <Appeal>[]).where((a) => a.status.isOpen).length;
+    final supportWaiting = waitingTickets + openAppeals;
 
     return Scaffold(
       backgroundColor: AppColors.backgroundDark,
@@ -174,6 +182,18 @@ class AdminDashboardScreen extends ConsumerWidget {
                   icon: Icons.people_outline,
                   color: AppColors.secondary,
                   onTap: () => context.push(Routes.adminPlayers),
+                ),
+                AdminActionButton(
+                  label: openReports > 0 ? 'Reports ($openReports open)' : 'Reports',
+                  icon: Icons.flag_outlined,
+                  color: _kRed,
+                  onTap: () => context.push(Routes.adminReports),
+                ),
+                AdminActionButton(
+                  label: supportWaiting > 0 ? 'Support ($supportWaiting waiting)' : 'Support',
+                  icon: Icons.support_agent,
+                  color: _kRed,
+                  onTap: () => context.push(Routes.adminSupport),
                 ),
               ],
             ),

@@ -41,7 +41,18 @@ class TournamentAdminActionsController extends Notifier<AsyncValue<void>> {
       }) =>
       _run(() => _repo.updateTournament(id, updates, banner: banner, removeBanner: removeBanner));
 
-  Future<bool> delete(String id) => _run(() => _repo.deleteTournament(id));
+  /// Deletes the tournament. Returns false on failure; the error is in [state].
+  Future<bool> delete(String id) async {
+    state = const AsyncLoading();
+    try {
+      await _repo.deleteTournament(id);
+      state = const AsyncData(null);
+      return true;
+    } catch (e, st) {
+      state = AsyncError(e, st);
+      return false;
+    }
+  }
 
   Future<bool> setStatus(String id, TournamentStatus status) => _run(() => _repo.setStatus(id, status));
 

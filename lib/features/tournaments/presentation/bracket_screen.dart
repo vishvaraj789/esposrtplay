@@ -14,7 +14,7 @@ class BracketScreen extends ConsumerWidget {
   const BracketScreen({super.key, required this.tournamentId});
 
   Future<void> _handleMatchTap(BuildContext context, WidgetRef ref, MatchModel match) async {
-    final isAdmin = ref.watch(isAdminProvider);
+    final isAdmin = ref.read(isAdminProvider);
     if (!isAdmin || match.isCompleted) return;
 
     final result = await WinnerDialog.show(context, match);

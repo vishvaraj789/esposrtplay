@@ -14,7 +14,6 @@ class UserProfile {
   final String nickname;
   final String? role;
   final String? inGameRole;
-  final num walletBalance;
   final String? photoUrl;
   final int matches;
   final int wins;
@@ -28,7 +27,6 @@ class UserProfile {
     required this.nickname,
     this.role,
     this.inGameRole,
-    this.walletBalance = 0,
     this.photoUrl,
     this.matches = 0,
     this.wins = 0,
@@ -46,7 +44,6 @@ class UserProfile {
       nickname: data['nickname'] ?? '',
       role: data['role'],
       inGameRole: data['inGameRole'],
-      walletBalance: data['walletBalance'] ?? 0,
       photoUrl: data['photoUrl'],
       matches: data['matches'] ?? 0,
       wins: data['wins'] ?? 0,

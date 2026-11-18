@@ -1,5 +1,7 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../results/models/match_result.dart';
+import '../../results/provider/results_provider.dart';
 import '../../tournaments/model/tournament_model.dart';
 import '../../tournaments/provider/tournament_provider.dart';
 
@@ -20,6 +22,12 @@ final selectedLeaderboardTournamentProvider =
 NotifierProvider<SelectedLeaderboardTournament, String?>(
   SelectedLeaderboardTournament.new,
 );
+
+/// Published results for a tournament, one per match. Powers the match history
+/// and the per-match standings (drafts are never readable by players).
+final tournamentResultsProvider = StreamProvider.autoDispose.family<List<MatchResult>, String>((ref, tournamentId) {
+  return ref.watch(resultsRepositoryProvider).watchPublishedResults(tournamentId);
+});
 
 /// Tournaments eligible to show a leaderboard for (live or completed —
 /// upcoming ones have no matches yet).

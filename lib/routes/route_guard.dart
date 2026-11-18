@@ -50,22 +50,11 @@ class UserService {
         'nickname': nickname,
         'role': role,
         'inGameRole': inGameRole,
-        'walletBalance': 0,
         'photoUrl': null,
         'createdAt': FieldValue.serverTimestamp(),
       });
     });
     _completedProfiles.add(uid);
-  }
-
-  /// Adjusts a user's wallet balance by [delta] (positive to add coins,
-  /// negative to spend them). Uses a transaction + increment so concurrent
-  /// updates (e.g. tournament entry fee + prize payout at the same time)
-  /// can't silently overwrite each other.
-  Future<void> adjustWalletBalance(String uid, num delta) async {
-    await _usersRef.doc(uid).update({
-      'walletBalance': FieldValue.increment(delta),
-    });
   }
 
   /// Fetches a single user's profile document once (e.g. for Profile screen).

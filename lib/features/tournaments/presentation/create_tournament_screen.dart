@@ -18,7 +18,6 @@ class _CreateTournamentScreenState extends ConsumerState<CreateTournamentScreen>
   final _nameController = TextEditingController();
   final _mapController = TextEditingController();
   final _maxParticipantsController = TextEditingController(text: '16');
-  final _entryFeeController = TextEditingController(text: '0');
   final _firstPrizeController = TextEditingController();
   final _secondPrizeController = TextEditingController();
   final _thirdPrizeController = TextEditingController();
@@ -44,7 +43,6 @@ class _CreateTournamentScreenState extends ConsumerState<CreateTournamentScreen>
     _nameController.dispose();
     _mapController.dispose();
     _maxParticipantsController.dispose();
-    _entryFeeController.dispose();
     _firstPrizeController.dispose();
     _secondPrizeController.dispose();
     _thirdPrizeController.dispose();
@@ -88,7 +86,7 @@ class _CreateTournamentScreenState extends ConsumerState<CreateTournamentScreen>
       startTime: _startTime,
       maxParticipants: int.tryParse(_maxParticipantsController.text.trim()) ?? 16,
       currentParticipants: 0,
-      entryFee: double.tryParse(_entryFeeController.text.trim()) ?? 0,
+      entryFee: 0,
       prizePool: prizePool,
       prizeBreakdown: {
         if (first > 0) '1st': first.toDouble(),
@@ -161,14 +159,6 @@ class _CreateTournamentScreenState extends ConsumerState<CreateTournamentScreen>
                     label: 'Max Teams',
                     keyboardType: TextInputType.number,
                     validator: (v) => int.tryParse(v ?? '') == null ? 'Enter a number' : null,
-                  ),
-                ),
-                const SizedBox(width: 12),
-                Expanded(
-                  child: _field(
-                    controller: _entryFeeController,
-                    label: 'Entry Fee (₹)',
-                    keyboardType: TextInputType.number,
                   ),
                 ),
               ],

@@ -1,3 +1,4 @@
+import '../../../core/utils/free_fire_uid.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter/material.dart';
 import 'package:go_router/go_router.dart';
@@ -58,13 +59,13 @@ class _UserFormState extends State<UserForm> {
 
     try {
       await UserService.instance.createUserProfile(
-        uid: user.uid,
-        fullName: _fullNameController.text.trim(),
-        email: user.email ?? '',
-        freeFireUid: _uidController.text.trim(),
-        nickname: _nicknameController.text.trim(),
-        inGameRole: _selectedInGameRole!,
-        role: 'player'
+          uid: user.uid,
+          fullName: _fullNameController.text.trim(),
+          email: user.email ?? '',
+          freeFireUid: _uidController.text.trim(),
+          nickname: _nicknameController.text.trim(),
+          inGameRole: _selectedInGameRole!,
+          role: 'player'
       );
 
       if (!mounted) return;
@@ -252,15 +253,7 @@ class _UserFormState extends State<UserForm> {
                             hint: 'Your in-game UID',
                             icon: Icons.badge,
                           ),
-                          validator: (value) {
-                            if (value == null || value.trim().isEmpty) {
-                              return 'Free Fire MAX UID is required';
-                            }
-                            if (!RegExp(r'^\d+$').hasMatch(value.trim())) {
-                              return 'UID must contain digits only';
-                            }
-                            return null;
-                          },
+                          validator: validateFreeFireUid,
                         ),
                         const SizedBox(height: 16),
 

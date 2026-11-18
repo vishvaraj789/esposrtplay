@@ -11,10 +11,34 @@ import '../../../core/widgets/app_button.dart';
 import '../../../core/widgets/app_textfield.dart';
 import '../../tournaments/model/tournament_model.dart';
 import '../../tournaments/provider/tournament_provider.dart';
+import '../widgets/delete_tournament.dart';
 import '../provider/tournament_admin_provider.dart';
 
 const _kGame = 'Free Fire MAX';
 const _kMatchTypes = ['Battle Royale', 'Clash Squad', 'Lone Wolf', 'Custom Room'];
+
+/// Fixed slot rules per match type.
+///  - Battle Royale: 12 teams
+///  - Clash Squad:   2 teams (4v4)
+///  - Lone Wolf:     1 vs 1 (2 players)
+class _MatchRule {
+  final int slots; // maximum slots
+  final int? _min; // minimum slots; null = fixed at [slots]
+  final TournamentMode? lockedMode; // null = admin may choose
+  final String slotLabel;
+  final String hint;
+  const _MatchRule(this.slots, this.lockedMode, this.slotLabel, this.hint, {int? min}) : _min = min;
+
+  int get minSlots => _min ?? slots;
+  bool get fixed => minSlots == slots;
+}
+
+const _kMatchRules = <String, _MatchRule>{
+  'Battle Royale': _MatchRule(12, null, 'Maximum teams', '12 teams per match'),
+  'Clash Squad': _MatchRule(2, TournamentMode.clashSquad, 'Maximum teams', '2 teams (4 vs 4)'),
+  'Lone Wolf': _MatchRule(2, TournamentMode.solo, 'Maximum players', '1 vs 1 (2 players)'),
+  'Custom Room': _MatchRule(12, null, 'Maximum teams', '2 to 12 teams', min: 2),
+};
 const _kMonths = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
 
 class AdminTournamentFormScreen extends ConsumerStatefulWidget {
@@ -30,8 +54,7 @@ class _AdminTournamentFormScreenState extends ConsumerState<AdminTournamentFormS
   final _name = TextEditingController();
   final _description = TextEditingController();
   final _map = TextEditingController();
-  final _maxTeams = TextEditingController(text: '16');
-  final _entryFee = TextEditingController(text: '0');
+  final _maxTeams = TextEditingController(text: '12');
   final _prizePool = TextEditingController(text: '0');
   final _rules = TextEditingController();
   final _game = TextEditingController(text: _kGame);
@@ -48,8 +71,13 @@ class _AdminTournamentFormScreenState extends ConsumerState<AdminTournamentFormS
   File? _newBanner;
   bool _removeBanner = false;
   int _currentParticipants = 0;
+  Tournament? _loaded;
+
+  /// Rosters are sized for the mode, so it can't change once someone has joined.
+  bool get _formatLocked => !_isNew && _currentParticipants > 0;
 
   var _initialised = false;
+
   bool get _isNew => widget.tournamentId == 'new';
 
   @override
@@ -58,7 +86,6 @@ class _AdminTournamentFormScreenState extends ConsumerState<AdminTournamentFormS
     _description.dispose();
     _map.dispose();
     _maxTeams.dispose();
-    _entryFee.dispose();
     _prizePool.dispose();
     _rules.dispose();
     _game.dispose();
@@ -66,17 +93,18 @@ class _AdminTournamentFormScreenState extends ConsumerState<AdminTournamentFormS
   }
 
   void _populate(Tournament t) {
+    _loaded = t; // latest copy, used by the delete button
     if (_initialised) return;
     _initialised = true;
     _name.text = t.name;
     _description.text = t.description;
     _map.text = t.map;
     _maxTeams.text = t.maxParticipants.toString();
-    _entryFee.text = t.entryFee.toString();
     _prizePool.text = t.prizePool.toString();
     _rules.text = t.rules;
     _mode = t.mode;
-    _matchType = _kMatchTypes.contains(t.matchType) ? t.matchType : _kMatchTypes.first;
+    _matchType =
+    _kMatchTypes.contains(t.matchType) ? t.matchType : _kMatchTypes.first;
     _stage = t.status;
     _published = t.isPublished;
     _regStart = t.registrationStart;
@@ -86,15 +114,37 @@ class _AdminTournamentFormScreenState extends ConsumerState<AdminTournamentFormS
     _currentParticipants = t.currentParticipants;
   }
 
+  _MatchRule? get _rule => _kMatchRules[_matchType];
+
+  void _applyMatchType(String type) {
+    setState(() {
+      _matchType = type;
+      final rule = _kMatchRules[type];
+      if (rule != null) {
+        final current = int.tryParse(_maxTeams.text);
+        if (rule.fixed || current == null || current < rule.minSlots ||
+            current > rule.slots) {
+          _maxTeams.text = rule.slots.toString();
+        }
+        if (rule.lockedMode != null) _mode = rule.lockedMode!;
+        if (rule.lockedMode == null && _mode == TournamentMode.clashSquad)
+          _mode = TournamentMode.squad;
+      }
+    });
+  }
+
   // ---------------------------------------------------------------- build
 
   @override
   Widget build(BuildContext context) {
-    final existing = _isNew ? null : ref.watch(tournamentDetailProvider(widget.tournamentId));
+    final existing = _isNew ? null : ref.watch(
+        tournamentDetailProvider(widget.tournamentId));
     final existingTournament = existing?.value;
     if (existingTournament != null) _populate(existingTournament);
 
-    final busy = ref.watch(tournamentAdminActionsControllerProvider).isLoading;
+    final busy = ref
+        .watch(tournamentAdminActionsControllerProvider)
+        .isLoading;
 
     return Scaffold(
       backgroundColor: AppColors.backgroundDark,
@@ -110,10 +160,13 @@ class _AdminTournamentFormScreenState extends ConsumerState<AdminTournamentFormS
           padding: const EdgeInsets.all(16),
           children: [
             if (existing?.hasError == true)
-              Text('Could not load tournament: ${existing?.error}', style: const TextStyle(color: Colors.redAccent)),
+              Text('Could not load tournament: ${existing?.error}',
+                  style: const TextStyle(color: Colors.redAccent)),
 
             _sectionTitle('Basics'),
-            AppTextField(controller: _name, label: 'Tournament name', validator: _required),
+            AppTextField(controller: _name,
+                label: 'Tournament name',
+                validator: _required),
             const SizedBox(height: 14),
             AppTextField(
               controller: _description,
@@ -133,33 +186,57 @@ class _AdminTournamentFormScreenState extends ConsumerState<AdminTournamentFormS
             _select<TournamentMode>(
               'Mode',
               _mode,
-              TournamentMode.values.where((m) => m != TournamentMode.clashSquad || _mode == TournamentMode.clashSquad).toList(),
+              _formatLocked
+                  ? [_mode]
+                  : _rule?.lockedMode != null
+                  ? [_rule!.lockedMode!]
+                  : TournamentMode.values.where((m) =>
+              m != TournamentMode.clashSquad).toList(),
                   (m) => setState(() => _mode = m),
-              labelOf: (m) => m == TournamentMode.clashSquad ? 'Clash Squad' : m.name[0].toUpperCase() + m.name.substring(1),
+              labelOf: (m) =>
+              m == TournamentMode.clashSquad ? 'Clash Squad' : m.name[0]
+                  .toUpperCase() + m.name.substring(1),
             ),
             const SizedBox(height: 14),
-            _select<String>('Match type', _matchType, _kMatchTypes, (v) => setState(() => _matchType = v)),
+            _select<String>('Match type', _matchType,
+                _formatLocked ? [_matchType] : _kMatchTypes, _applyMatchType),
+            if (_formatLocked)
+              const Padding(
+                padding: EdgeInsets.only(top: 6, left: 4),
+                child: Text(
+                  'Mode and match type are locked because players have already registered.',
+                  style: TextStyle(color: Colors.white54, fontSize: 12),
+                ),
+              ),
+            if (_rule != null)
+              Padding(
+                padding: const EdgeInsets.only(top: 6, left: 4),
+                child: Text(_rule!.hint, style: const TextStyle(
+                    color: Colors.white54, fontSize: 12)),
+              ),
             const SizedBox(height: 14),
-            AppTextField(controller: _map, label: 'Map', hint: 'Bermuda', validator: _required),
+            AppTextField(controller: _map,
+                label: 'Map',
+                hint: 'Bermuda',
+                validator: _required),
 
-            _sectionTitle('Money & slots'),
-            AppTextField(
-              controller: _entryFee,
-              label: 'Entry fee (₹)',
-              keyboardType: const TextInputType.numberWithOptions(decimal: true),
-              validator: _nonNegativeNumber,
-            ),
-            const SizedBox(height: 14),
+            _sectionTitle('Prize & slots'),
             AppTextField(
               controller: _prizePool,
               label: 'Prize pool (₹)',
-              keyboardType: const TextInputType.numberWithOptions(decimal: true),
+              keyboardType: const TextInputType.numberWithOptions(
+                  decimal: true),
               validator: _nonNegativeNumber,
             ),
             const SizedBox(height: 14),
             AppTextField(
               controller: _maxTeams,
-              label: _mode == TournamentMode.solo ? 'Maximum players' : 'Maximum teams',
+              label: _rule?.slotLabel ?? (_mode == TournamentMode.solo
+                  ? 'Maximum players'
+                  : 'Maximum teams'),
+              enabled: _rule == null || !_rule!.fixed ||
+                  (!_isNew && int.tryParse(_maxTeams.text) != _rule!.slots),
+              // fixed by match type
               keyboardType: TextInputType.number,
               validator: _maxSlots,
             ),
@@ -178,7 +255,8 @@ class _AdminTournamentFormScreenState extends ConsumerState<AdminTournamentFormS
               onPicked: (d) => setState(() => _regEnd = d),
               validator: () {
                 if (_regEnd == null) return 'Pick a date';
-                if (_regStart != null && !_regEnd!.isAfter(_regStart!)) return 'Must be after registration start';
+                if (_regStart != null && !_regEnd!.isAfter(_regStart!))
+                  return 'Must be after registration start';
                 return null;
               },
             ),
@@ -189,7 +267,8 @@ class _AdminTournamentFormScreenState extends ConsumerState<AdminTournamentFormS
               onPicked: (d) => setState(() => _date = d),
               validator: () {
                 if (_date == null) return 'Pick a date';
-                if (_regEnd != null && _date!.isBefore(_regEnd!)) return 'Must be after registration end';
+                if (_regEnd != null && _date!.isBefore(_regEnd!))
+                  return 'Must be after registration end';
                 return null;
               },
             ),
@@ -207,11 +286,13 @@ class _AdminTournamentFormScreenState extends ConsumerState<AdminTournamentFormS
 
             _sectionTitle('Publishing'),
             Container(
-              decoration: BoxDecoration(color: AppColors.surfaceDark, borderRadius: BorderRadius.circular(14)),
+              decoration: BoxDecoration(color: AppColors.surfaceDark,
+                  borderRadius: BorderRadius.circular(14)),
               child: SwitchListTile(
                 value: _published,
                 onChanged: (v) => setState(() => _published = v),
-                title: Text(_published ? 'Published' : 'Draft', style: const TextStyle(color: Colors.white)),
+                title: Text(_published ? 'Published' : 'Draft',
+                    style: const TextStyle(color: Colors.white)),
                 subtitle: Text(
                   _published ? 'Visible to players' : 'Only admins can see it',
                   style: const TextStyle(color: Colors.white54, fontSize: 12),
@@ -236,6 +317,24 @@ class _AdminTournamentFormScreenState extends ConsumerState<AdminTournamentFormS
               isLoading: busy,
               onPressed: busy ? null : _submit,
             ),
+            if (!_isNew && _loaded != null) ...[
+              const SizedBox(height: 12),
+              OutlinedButton.icon(
+                onPressed: busy
+                    ? null
+                    : () async {
+                  final navigator = Navigator.of(context);
+                  final deleted = await confirmAndDeleteTournament(context, ref, _loaded!);
+                  if (deleted) navigator.pop();
+                },
+                icon: const Icon(Icons.delete_outline, color: Colors.redAccent),
+                label: const Text('Delete tournament', style: TextStyle(color: Colors.redAccent)),
+                style: OutlinedButton.styleFrom(
+                  side: const BorderSide(color: Colors.redAccent),
+                  minimumSize: const Size.fromHeight(48),
+                ),
+              ),
+            ],
             const SizedBox(height: 24),
           ],
         ),
@@ -245,21 +344,24 @@ class _AdminTournamentFormScreenState extends ConsumerState<AdminTournamentFormS
 
   // ------------------------------------------------------------- widgets
 
-  Widget _sectionTitle(String text) => Padding(
-    padding: const EdgeInsets.only(top: 26, bottom: 12),
-    child: Text(text, style: const TextStyle(color: Colors.white, fontSize: 15, fontWeight: FontWeight.w800)),
-  );
+  Widget _sectionTitle(String text) =>
+      Padding(
+        padding: const EdgeInsets.only(top: 26, bottom: 12),
+        child: Text(text, style: const TextStyle(
+            color: Colors.white, fontSize: 15, fontWeight: FontWeight.w800)),
+      );
 
-  InputDecoration _decoration(String label) => InputDecoration(
-    labelText: label,
-    labelStyle: const TextStyle(color: Colors.white70),
-    filled: true,
-    fillColor: AppColors.surfaceDark,
-    border: OutlineInputBorder(borderRadius: BorderRadius.circular(14), borderSide: BorderSide.none),
-  );
+  InputDecoration _decoration(String label) =>
+      InputDecoration(
+        labelText: label,
+        labelStyle: const TextStyle(color: Colors.white70),
+        filled: true,
+        fillColor: AppColors.surfaceDark,
+        border: OutlineInputBorder(borderRadius: BorderRadius.circular(14),
+            borderSide: BorderSide.none),
+      );
 
-  Widget _select<T>(
-      String label,
+  Widget _select<T>(String label,
       T value,
       List<T> values,
       ValueChanged<T> onChanged, {
@@ -271,7 +373,9 @@ class _AdminTournamentFormScreenState extends ConsumerState<AdminTournamentFormS
       style: const TextStyle(color: Colors.white),
       decoration: _decoration(label),
       items: values
-          .map((item) => DropdownMenuItem<T>(value: item, child: Text(labelOf != null ? labelOf(item) : item.toString())))
+          .map((item) =>
+          DropdownMenuItem<T>(value: item,
+              child: Text(labelOf != null ? labelOf(item) : item.toString())))
           .toList(),
       onChanged: (item) {
         if (item != null) onChanged(item);
@@ -287,32 +391,36 @@ class _AdminTournamentFormScreenState extends ConsumerState<AdminTournamentFormS
   }) {
     return FormField<DateTime>(
       validator: (_) => validator(),
-      builder: (field) => InkWell(
-        borderRadius: BorderRadius.circular(14),
-        onTap: () async {
-          final picked = await _pickDateTime(value);
-          if (picked != null) {
-            onPicked(picked);
-            field.didChange(picked);
-          }
-        },
-        child: InputDecorator(
-          decoration: _decoration(label).copyWith(
-            errorText: field.errorText,
-            suffixIcon: const Icon(Icons.calendar_month, color: Colors.white54),
+      builder: (field) =>
+          InkWell(
+            borderRadius: BorderRadius.circular(14),
+            onTap: () async {
+              final picked = await _pickDateTime(value);
+              if (picked != null) {
+                onPicked(picked);
+                field.didChange(picked);
+              }
+            },
+            child: InputDecorator(
+              decoration: _decoration(label).copyWith(
+                errorText: field.errorText,
+                suffixIcon: const Icon(
+                    Icons.calendar_month, color: Colors.white54),
+              ),
+              child: Text(
+                value == null ? 'Select date & time' : _format(value),
+                style: TextStyle(
+                    color: value == null ? Colors.white38 : Colors.white),
+              ),
+            ),
           ),
-          child: Text(
-            value == null ? 'Select date & time' : _format(value),
-            style: TextStyle(color: value == null ? Colors.white38 : Colors.white),
-          ),
-        ),
-      ),
     );
   }
 
   Widget _bannerPicker() {
     final hasNew = _newBanner != null;
-    final hasExisting = !_removeBanner && _existingBannerUrl != null && _existingBannerUrl!.isNotEmpty;
+    final hasExisting = !_removeBanner && _existingBannerUrl != null &&
+        _existingBannerUrl!.isNotEmpty;
 
     Widget preview;
     if (hasNew) {
@@ -321,10 +429,13 @@ class _AdminTournamentFormScreenState extends ConsumerState<AdminTournamentFormS
       preview = Image.network(
         _existingBannerUrl!,
         fit: BoxFit.cover,
-        errorBuilder: (_, __, ___) => const Center(child: Icon(Icons.broken_image_outlined, color: Colors.white38)),
+        errorBuilder: (_, __, ___) =>
+        const Center(
+            child: Icon(Icons.broken_image_outlined, color: Colors.white38)),
       );
     } else {
-      preview = const Center(child: Icon(Icons.image_outlined, color: Colors.white38, size: 40));
+      preview = const Center(
+          child: Icon(Icons.image_outlined, color: Colors.white38, size: 40));
     }
 
     return Column(
@@ -348,11 +459,13 @@ class _AdminTournamentFormScreenState extends ConsumerState<AdminTournamentFormS
             const SizedBox(width: 10),
             if (hasNew || hasExisting)
               TextButton(
-                onPressed: () => setState(() {
-                  _newBanner = null;
-                  if (hasExisting) _removeBanner = true;
-                }),
-                child: const Text('Remove', style: TextStyle(color: Colors.redAccent)),
+                onPressed: () =>
+                    setState(() {
+                      _newBanner = null;
+                      if (hasExisting) _removeBanner = true;
+                    }),
+                child: const Text(
+                    'Remove', style: TextStyle(color: Colors.redAccent)),
               ),
           ],
         ),
@@ -364,7 +477,8 @@ class _AdminTournamentFormScreenState extends ConsumerState<AdminTournamentFormS
 
   Future<void> _pickBanner() async {
     try {
-      final picked = await ImagePicker().pickImage(source: ImageSource.gallery, maxWidth: 1280, imageQuality: 70);
+      final picked = await ImagePicker().pickImage(
+          source: ImageSource.gallery, maxWidth: 1280, imageQuality: 70);
       if (picked == null) return;
       setState(() {
         _newBanner = File(picked.path);
@@ -372,7 +486,8 @@ class _AdminTournamentFormScreenState extends ConsumerState<AdminTournamentFormS
       });
     } catch (e) {
       if (!mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('Could not pick image: $e')));
+      ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text('Could not pick image: $e')));
     }
   }
 
@@ -398,7 +513,10 @@ class _AdminTournamentFormScreenState extends ConsumerState<AdminTournamentFormS
     return '${d.day} ${_kMonths[d.month - 1]} ${d.year}, $time';
   }
 
-  String? _required(String? v) => v == null || v.trim().isEmpty ? 'Required' : null;
+  String? _required(String? v) =>
+      v == null || v
+          .trim()
+          .isEmpty ? 'Required' : null;
 
   String? _nonNegativeNumber(String? v) {
     final n = double.tryParse(v ?? '');
@@ -410,7 +528,15 @@ class _AdminTournamentFormScreenState extends ConsumerState<AdminTournamentFormS
   String? _maxSlots(String? v) {
     final n = int.tryParse(v ?? '');
     if (n == null || n < 2) return 'Enter at least 2';
-    if (!_isNew && n < _currentParticipants) return '$_currentParticipants already registered';
+    final rule = _rule;
+    if (_isNew && rule != null) {
+      if (rule.fixed && n != rule.slots)
+        return '$_matchType needs exactly ${rule.slots}';
+      if (!rule.fixed && (n < rule.minSlots || n > rule.slots))
+        return 'Enter ${rule.minSlots} to ${rule.slots}';
+    }
+    if (!_isNew && n < _currentParticipants)
+      return '$_currentParticipants already registered';
     return null;
   }
 
@@ -421,16 +547,31 @@ class _AdminTournamentFormScreenState extends ConsumerState<AdminTournamentFormS
 
     final messenger = ScaffoldMessenger.of(context);
     final navigator = Navigator.of(context);
-    final controller = ref.read(tournamentAdminActionsControllerProvider.notifier);
+    final controller = ref.read(
+        tournamentAdminActionsControllerProvider.notifier);
+
+// Force-refresh the ID token so a freshly set admin claim is included.
+    final user = FirebaseAuth.instance.currentUser;
+    final token = await user?.getIdTokenResult(true);
+    debugPrint('[admin] claims=${token?.claims}');
+    if (token?.claims?['admin'] != true) {
+      messenger.showSnackBar(
+        const SnackBar(
+          content: Text(
+              'Admin claim missing on this account. Run set_admin_claim.js, then sign out and in.'),
+        ),
+      );
+      return;
+    }
 
     final data = <String, dynamic>{
       'name': _name.text.trim(),
       'description': _description.text.trim(),
       'game': _kGame,
-      'mode': _mode.name,
+      'mode': (_rule?.lockedMode ?? _mode).name,
       'matchType': _matchType,
       'map': _map.text.trim(),
-      'entryFee': double.parse(_entryFee.text),
+      'entryFee': 0,
       'prizePool': double.parse(_prizePool.text),
       'maxParticipants': int.parse(_maxTeams.text),
       'registrationStart': Timestamp.fromDate(_regStart!),
@@ -443,7 +584,7 @@ class _AdminTournamentFormScreenState extends ConsumerState<AdminTournamentFormS
 
     final bool ok;
     if (_isNew) {
-      data['createdBy'] = FirebaseAuth.instance.currentUser?.uid ?? '';
+      data['createdBy'] = user?.uid ?? '';
       ok = await controller.create(data, banner: _newBanner);
     } else {
       ok = await controller.update(
@@ -463,7 +604,9 @@ class _AdminTournamentFormScreenState extends ConsumerState<AdminTournamentFormS
       ));
       navigator.pop();
     } else {
-      final error = ref.read(tournamentAdminActionsControllerProvider).error;
+      final error = ref
+          .read(tournamentAdminActionsControllerProvider)
+          .error;
       messenger.showSnackBar(SnackBar(content: Text('Could not save: $error')));
     }
   }

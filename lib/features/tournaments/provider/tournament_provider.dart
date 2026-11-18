@@ -1,5 +1,6 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../model/registration_models.dart';
 import '../model/tournament_model.dart';
 import '../repository/tournament_repository.dart';
 
@@ -73,26 +74,64 @@ NotifierProvider<CreateTournamentController, CreateTournamentState>(
   CreateTournamentController.new,
 );
 
-// --- Register-team action ---
+// --- Registration ---
+
+typedef EligibilityKey = ({String tournamentId, String? teamId});
+typedef RegistrationKey = ({String tournamentId, String regId});
+
+/// Server-side dry run: what would block this entry from registering.
+/// autoDispose so every time the sheet opens it reflects the current
+/// profile and roster.
+final registrationCheckProvider =
+FutureProvider.autoDispose.family<RegistrationCheck, EligibilityKey>((ref, key) {
+  return ref
+      .watch(tournamentRepositoryProvider)
+      .checkEligibility(tournamentId: key.tournamentId, teamId: key.teamId);
+});
+
+final registrationProvider = StreamProvider.family<TeamRegistration?, RegistrationKey>((ref, key) {
+  return ref.watch(tournamentRepositoryProvider).watchRegistration(key.tournamentId, key.regId);
+});
+
+final rosterProvider = StreamProvider.family<List<RosterMember>, RegistrationKey>((ref, key) {
+  return ref.watch(tournamentRepositoryProvider).watchRoster(key.tournamentId, key.regId);
+});
 
 class RegisterTeamController extends Notifier<AsyncValue<void>> {
   @override
   AsyncValue<void> build() => const AsyncData(null);
 
-  Future<bool> register({
-    required String tournamentId,
-    required String teamId,
-    required String teamName,
-    String? logoUrl,
-  }) async {
+  /// Returns the registration id on success, or null (the error is in [state]).
+  Future<String?> register({required String tournamentId, String? teamId}) async {
     state = const AsyncLoading();
     try {
-      await ref.read(tournamentRepositoryProvider).registerTeam(
-        tournamentId: tournamentId,
-        teamId: teamId,
-        teamName: teamName,
-        logoUrl: logoUrl,
-      );
+      final id = await ref
+          .read(tournamentRepositoryProvider)
+          .joinTournament(tournamentId: tournamentId, teamId: teamId);
+      state = const AsyncData(null);
+      return id;
+    } catch (e, st) {
+      state = AsyncError(e, st);
+      return null;
+    }
+  }
+}
+
+final registerTeamControllerProvider =
+NotifierProvider<RegisterTeamController, AsyncValue<void>>(
+  RegisterTeamController.new,
+);
+
+class CancelRegistrationController extends Notifier<AsyncValue<void>> {
+  @override
+  AsyncValue<void> build() => const AsyncData(null);
+
+  Future<bool> cancel({required String tournamentId, required String registrationId}) async {
+    state = const AsyncLoading();
+    try {
+      await ref
+          .read(tournamentRepositoryProvider)
+          .cancelRegistration(tournamentId: tournamentId, registrationId: registrationId);
       state = const AsyncData(null);
       return true;
     } catch (e, st) {
@@ -102,7 +141,7 @@ class RegisterTeamController extends Notifier<AsyncValue<void>> {
   }
 }
 
-final registerTeamControllerProvider =
-NotifierProvider<RegisterTeamController, AsyncValue<void>>(
-  RegisterTeamController.new,
+final cancelRegistrationControllerProvider =
+NotifierProvider<CancelRegistrationController, AsyncValue<void>>(
+  CancelRegistrationController.new,
 );

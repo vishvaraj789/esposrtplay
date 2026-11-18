@@ -1,4 +1,5 @@
 import 'package:firebase_auth/firebase_auth.dart';
+import 'package:flutter/foundation.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../core/utils/auth_error_mapper.dart';
@@ -12,6 +13,18 @@ final authRepositoryProvider = Provider<AuthRepository>((ref) {
 final authStateProvider = StreamProvider<User?>((ref) {
   return ref.watch(authRepositoryProvider).authStateChanges;
 });
+
+/// Bumped whenever the verified status is re-checked. authStateChanges does
+/// not fire on `reload()`, so the router listens to this to re-run its redirect.
+class EmailVerificationTick extends Notifier<int> {
+  @override
+  int build() => 0;
+
+  void bump() => state++;
+}
+
+final emailVerificationTickProvider =
+NotifierProvider<EmailVerificationTick, int>(EmailVerificationTick.new);
 
 /// UI state for auth actions (login/register/reset), separate from the
 /// underlying auth stream so screens can show spinners/errors cleanly.
@@ -38,9 +51,12 @@ class AuthController extends Notifier<AuthState> {
       state = const AuthState(isLoading: false);
       return true;
     } on FirebaseAuthException catch (e) {
+      // Shows the real Firebase error code in the debug console.
+      debugPrint('[login] code=${e.code} message=${e.message}');
       state = AuthState(isLoading: false, error: friendlyAuthError(e));
       return false;
     } catch (e) {
+      debugPrint('[login] unexpected error: $e');
       state = AuthState(isLoading: false, error: friendlyAuthError(e));
       return false;
     }
@@ -70,6 +86,27 @@ class AuthController extends Notifier<AuthState> {
     } on FirebaseAuthException catch (e) {
       state = AuthState(isLoading: false, error: friendlyAuthError(e));
       return false;
+    }
+  }
+
+  /// Re-checks the verified status. On success the router moves the user on.
+  Future<bool> checkEmailVerified() async {
+    try {
+      final verified = await _repository.reloadAndCheckVerified();
+      if (verified) ref.read(emailVerificationTickProvider.notifier).bump();
+      return verified;
+    } catch (_) {
+      return false;
+    }
+  }
+
+  /// Returns an error message, or null if the email was sent.
+  Future<String?> resendVerificationEmail() async {
+    try {
+      await _repository.sendEmailVerification();
+      return null;
+    } catch (e) {
+      return friendlyAuthError(e);
     }
   }
 

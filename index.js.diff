@@ -1,0 +1,138 @@
+--- /tmp/index.orig.js	2026-11-05 10:03:16.364688249 +0000
++++ index.js	2026-11-05 10:03:16.380616831 +0000
+@@ -5,6 +5,7 @@
+ const { getMessaging } = require("firebase-admin/messaging");
+ const { onCall, HttpsError } = require("firebase-functions/v2/https");
+ const crypto = require("crypto");
++const { readBuckets, toPatch, credit, debit } = require("./wallet_buckets");
+
+ initializeApp();
+ const db = getFirestore();
+@@ -241,12 +242,13 @@
+     if (d.status !== "pending") throw new HttpsError("failed-precondition", `Already ${d.status}.`);
+
+     const userRef = db.collection("users").doc(d.uid);
++    const userSnap = await txn.get(userRef); // all reads before any write
+     const walletTxnRef = userRef.collection("transactions").doc(`dep_${depositId}`);
+     const reviewer = { reviewedBy: request.auth.uid, reviewedAt: FieldValue.serverTimestamp() };
+
+     if (action === "approve") {
+       txn.update(reqRef, { status: "approved", ...reviewer });
+-      txn.set(userRef, { walletBalance: FieldValue.increment(d.amount) }, { merge: true });
++      txn.set(userRef, toPatch(credit(userSnap.exists ? userSnap.data() : {}, d.amount)), { merge: true });
+       txn.set(walletTxnRef, { status: "completed", description: "Added via UPI" }, { merge: true });
+     } else {
+       txn.update(reqRef, { status: "rejected", note: note.trim(), ...reviewer });
+@@ -349,7 +351,7 @@
+     const user = await txn.get(userRef);
+     const balanceBefore = (user.exists && Number(user.get("walletBalance"))) || 0;
+
+-    txn.set(userRef, { walletBalance: FieldValue.increment(amount) }, { merge: true });
++    txn.set(userRef, toPatch(credit(user.exists ? user.data() : {}, amount)), { merge: true });
+     txn.create(userRef.collection("transactions").doc(`dep_play_${tokenHash.slice(0, 32)}`), {
+       type: "deposit",
+       amount,
+@@ -473,15 +475,17 @@
+
+   await db.runTransaction(async (txn) => {
+     const user = await txn.get(userRef);
+-    const balance = (user.exists && user.get("walletBalance")) || 0;
+-    if (balance < amount) throw new HttpsError("failed-precondition", "Insufficient balance.");
+-
+     // Money is held (deducted) now and refunded if the request is rejected.
+-    txn.update(userRef, { walletBalance: FieldValue.increment(-amount) });
++    // TODO(T4): hold from winnings only. Until then deposits go first, as before.
++    const held = debit(user.exists ? user.data() : {}, amount);
++    if (!held) throw new HttpsError("failed-precondition", "Insufficient balance.");
++
++    txn.update(userRef, toPatch(held.buckets));
+     txn.set(wdRef, {
+       uid,
+       amount,
+       destination,
++      heldFrom: { deposit: held.fromDeposit, winnings: held.fromWinnings }, // where a rejection refunds to
+       status: "pending",
+       createdAt: FieldValue.serverTimestamp(),
+     });
+@@ -524,6 +528,7 @@
+     if (w.status !== "pending") throw new HttpsError("failed-precondition", `Already ${w.status}.`);
+
+     const userRef = db.collection("users").doc(w.uid);
++    const userSnap = await txn.get(userRef); // all reads before any write
+     const walletTxnRef = userRef.collection("transactions").doc(`wd_${withdrawalId}`);
+     const reviewer = { reviewedBy: request.auth.uid, reviewedAt: FieldValue.serverTimestamp() };
+
+@@ -535,7 +540,10 @@
+       });
+     } else {
+       txn.update(wdRef, { status: "rejected", note: note.trim(), ...reviewer });
+-      txn.update(userRef, { walletBalance: FieldValue.increment(w.amount) });
++      // Back to the buckets it was held from; older requests (no heldFrom) go to deposits.
++      const back = w.heldFrom || { deposit: w.amount, winnings: 0 };
++      const now = readBuckets(userSnap.exists ? userSnap.data() : {});
++      txn.set(userRef, toPatch({ deposit: now.deposit + back.deposit, winnings: now.winnings + back.winnings }), { merge: true });
+       txn.update(walletTxnRef, { status: "rejected", description: "Withdrawal rejected" });
+       txn.set(userRef.collection("transactions").doc(`wdrefund_${withdrawalId}`), {
+         type: "deposit",
+@@ -613,7 +621,8 @@
+               if (!r || r.paymentStatus !== "paid") return 0; // already refunded
+               const fee = Number(r.entryFee || 0);
+               const payerRef = db.collection("users").doc(r.paidBy);
+-              txn.set(payerRef, { walletBalance: FieldValue.increment(fee) }, { merge: true });
++              const payerSnap = await txn.get(payerRef); // all reads before any write
++              txn.set(payerRef, toPatch(credit(payerSnap.exists ? payerSnap.data() : {}, fee)), { merge: true });
+               txn.set(
+                 payerRef.collection("transactions").doc(`refund_${tournamentId}_${regDoc.id}_${r.regAttempt || 0}`),
+                 {
+@@ -806,7 +815,9 @@
+
+     // ---------------- writes ----------------
+     if (fee > 0) {
+-      txn.update(userRef, { walletBalance: FieldValue.increment(-fee) });
++      const paid = debit(payerSnap.exists ? payerSnap.data() : {}, fee); // deposits first, then winnings
++      if (!paid) throw new HttpsError("failed-precondition", "Not enough wallet balance.");
++      txn.update(userRef, toPatch(paid.buckets));
+       txn.set(userRef.collection("transactions").doc(`fee_${tournamentId}_${regId}_${now}`), {
+         type: "entryFee",
+         amount: fee,
+@@ -882,6 +893,8 @@
+
+     const fee = Number(r.entryFee || 0);
+     const refund = fee > 0 && r.paidBy && r.paymentStatus === "paid";
++    const payerRef = refund ? db.collection("users").doc(r.paidBy) : null;
++    const payerSnap = refund ? await txn.get(payerRef) : null; // all reads before any write
+     const auditRef = regRef.collection("audit").doc();
+
+     txn.update(regRef, {
+@@ -912,8 +925,7 @@
+     });
+
+     if (refund) {
+-      const payerRef = db.collection("users").doc(r.paidBy);
+-      txn.set(payerRef, { walletBalance: FieldValue.increment(fee) }, { merge: true });
++      txn.set(payerRef, toPatch(credit(payerSnap.exists ? payerSnap.data() : {}, fee)), { merge: true });
+       txn.set(payerRef.collection("transactions").doc(`refund_${tournamentId}_${registrationId}_${r.regAttempt || 0}`), {
+         type: "deposit",
+         amount: fee,
+@@ -953,10 +965,11 @@
+     const refundRef = refundable ? payerRef.collection("transactions").doc(`refund_${tournamentId}_${teamId}_${attempt}`) : null;
+
+     await db.runTransaction(async (txn) => {
+-      const [roster, reg, refund] = await Promise.all([
++      const [roster, reg, refund, payerSnap] = await Promise.all([
+         txn.get(rosterRef),
+         txn.get(regRef),
+         refundRef ? txn.get(refundRef) : Promise.resolve(null),
++        payerRef ? txn.get(payerRef) : Promise.resolve(null),
+       ]);
+       const keys = (roster.exists && roster.get("lockKeys")) || [];
+       const lockSnaps = await Promise.all(keys.map((k) => txn.get(lockRef(tournamentRef, k))));
+@@ -966,7 +979,7 @@
+       });
+
+       if (refundable && !refund.exists && reg.get("paymentStatus") === "paid") {
+-        txn.set(payerRef, { walletBalance: FieldValue.increment(fee) }, { merge: true });
++        txn.set(payerRef, toPatch(credit(payerSnap.exists ? payerSnap.data() : {}, fee)), { merge: true });
+         txn.set(refundRef, {
+           type: "deposit",
+           amount: fee,

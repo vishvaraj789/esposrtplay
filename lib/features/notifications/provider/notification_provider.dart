@@ -4,7 +4,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../auth/provider/auth_provider.dart';
 
-enum NotificationType { tournament, wallet, team, general }
+enum NotificationType { tournament, team, general }
 
 NotificationType _typeFromString(String s) =>
     NotificationType.values.firstWhere((e) => e.name == s, orElse: () => NotificationType.general);
@@ -39,8 +39,6 @@ IconData iconFor(NotificationType type) {
   switch (type) {
     case NotificationType.tournament:
       return Icons.emoji_events;
-    case NotificationType.wallet:
-      return Icons.account_balance_wallet;
     case NotificationType.team:
       return Icons.groups;
     case NotificationType.general:
@@ -52,8 +50,6 @@ Color colorFor(NotificationType type) {
   switch (type) {
     case NotificationType.tournament:
       return const Color(0xFFFFC24B);
-    case NotificationType.wallet:
-      return const Color(0xFF3DDC84);
     case NotificationType.team:
       return const Color(0xFF3DA9FC);
     case NotificationType.general:

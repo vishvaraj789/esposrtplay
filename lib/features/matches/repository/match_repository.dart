@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:cloud_firestore/cloud_firestore.dart';
 
 import '../models/match_model.dart';
@@ -72,7 +74,6 @@ class MatchRepository {
   Stream<List<MatchModel>> watchMatchesForTournament(String tournamentId) {
     return _matches
         .where('tournamentId', isEqualTo: tournamentId)
-        .orderBy('round')
         .snapshots()
         .map((snap) {
       final matches = snap.docs.map((d) => MatchModel.fromFirestore(d.id, d.data())).toList();
@@ -83,6 +84,55 @@ class MatchRepository {
       });
       return matches;
     });
+  }
+
+  /// Every match any of [ids] takes part in: the viewer's team ids, plus their
+  /// own uid for solo tournaments. Newer matches list their teams in `teamIds`;
+  /// older head-to-head matches only have teamAId / teamBId, so all three are
+  /// queried and merged. Firestore allows at most 30 values per query, so the
+  /// list is capped there. No composite index is needed (no orderBy).
+  Stream<List<MatchModel>> watchMatchesForParticipants(Set<String> ids) {
+    final list = ids.where((e) => e.isNotEmpty).take(30).toList();
+    if (list.isEmpty) return Stream.value(const <MatchModel>[]);
+
+    final queries = <Query<Map<String, dynamic>>>[
+      _matches.where('teamIds', arrayContainsAny: list),
+      _matches.where('teamAId', whereIn: list),
+      _matches.where('teamBId', whereIn: list),
+    ];
+    final latest = List<List<MatchModel>>.filled(queries.length, const <MatchModel>[]);
+    final subs = <StreamSubscription<QuerySnapshot<Map<String, dynamic>>>>[];
+    late final StreamController<List<MatchModel>> controller;
+
+    List<MatchModel> merged() {
+      final byId = <String, MatchModel>{};
+      for (final part in latest) {
+        for (final m in part) {
+          byId[m.id] = m;
+        }
+      }
+      return byId.values.toList();
+    }
+
+    controller = StreamController<List<MatchModel>>(
+      onListen: () {
+        for (var i = 0; i < queries.length; i++) {
+          subs.add(queries[i].snapshots().listen(
+                (snap) {
+              latest[i] = snap.docs.map((d) => MatchModel.fromFirestore(d.id, d.data())).toList();
+              controller.add(merged());
+            },
+            onError: controller.addError,
+          ));
+        }
+      },
+      onCancel: () async {
+        for (final s in subs) {
+          await s.cancel();
+        }
+      },
+    );
+    return controller.stream;
   }
 
   Stream<MatchModel?> watchMatch(String matchId) {

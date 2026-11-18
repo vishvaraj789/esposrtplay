@@ -1,42 +1,140 @@
 import 'package:cloud_firestore/cloud_firestore.dart';
+import 'package:cloud_functions/cloud_functions.dart';
+
+import '../../../core/utils/money.dart';
 
 enum TransactionType { deposit, withdrawal, entryFee, prizePayout }
 
 TransactionType _typeFromString(String s) =>
     TransactionType.values.firstWhere((e) => e.name == s, orElse: () => TransactionType.deposit);
 
+/// How a ledger entry ended, for display: green, amber or red.
+enum TransactionStatus { successful, pending, failed }
+
+TransactionStatus _statusFromString(String s) {
+  switch (s) {
+    case 'completed':
+    case 'success':
+    case 'successful':
+      return TransactionStatus.successful;
+    case 'pending':
+    case 'processing':
+      return TransactionStatus.pending;
+    default: // 'rejected', 'failed', 'cancelled', 'mismatch', anything unknown
+      return TransactionStatus.failed;
+  }
+}
+
 class WalletTransaction {
   final String id;
   final TransactionType type;
-  final num amount;
+
+  /// Whole paise. Firestore stores rupees; this is converted once, on read.
+  final int amountPaise;
   final String description;
   final DateTime createdAt;
+
+  /// Raw status from the ledger: 'completed', 'pending' or 'rejected'. Older
+  /// records have no status and are treated as completed.
+  final String status;
 
   const WalletTransaction({
     required this.id,
     required this.type,
-    required this.amount,
+    required this.amountPaise,
     required this.description,
     required this.createdAt,
+    this.status = 'completed',
   });
 
+  Money get money => Money(amountPaise);
+  TransactionStatus get state => _statusFromString(status);
   bool get isCredit => type == TransactionType.deposit || type == TransactionType.prizePayout;
+  bool get isPending => state == TransactionStatus.pending;
 
   factory WalletTransaction.fromFirestore(String id, Map<String, dynamic> data) {
+    final raw = data['amount'];
     return WalletTransaction(
       id: id,
       type: _typeFromString(data['type'] ?? 'deposit'),
-      amount: data['amount'] ?? 0,
+      amountPaise: raw is num ? Money.fromRupees(raw).paise : 0,
       description: data['description'] ?? '',
       createdAt: (data['createdAt'] as Timestamp?)?.toDate() ?? DateTime.now(),
+      status: data['status'] ?? 'completed',
     );
   }
 }
 
+/// A readable message for a failed Cloud Function call. Firebase sometimes
+/// returns just the error code as the message (for example "NOT_FOUND" when the
+/// function isn't deployed), which means nothing to a player.
+String _callableMessage(FirebaseFunctionsException e, String fallback) {
+  switch (e.code) {
+    case 'not-found':
+      return 'This isn’t available right now. Please try again later.';
+    case 'unavailable':
+    case 'deadline-exceeded':
+      return 'Can’t reach the server. Check your internet connection and try again.';
+    case 'unauthenticated':
+      return 'Please sign in again to continue.';
+    case 'internal':
+    case 'unknown':
+      return fallback;
+  }
+  final m = e.message;
+  // A bare code like "PERMISSION_DENIED" is not a message.
+  if (m == null || m.trim().isEmpty || RegExp(r'^[A-Z_]+$').hasMatch(m.trim())) return fallback;
+  return m;
+}
+
+/// What the server decided about a Google Play purchase.
+enum DepositStatus { credited, pending, failed }
+
+class PlayVerifyResult {
+  final DepositStatus status;
+
+  /// Rupees credited (set by the server from its own price list).
+  final int amount;
+  const PlayVerifyResult(this.status, this.amount);
+}
+
+/// Where players send money for a manual deposit (set by the admin in Firestore).
+class DepositInfo {
+  final String upiId;
+  final String payeeName;
+  final int minAmount;
+  final int maxAmount;
+  const DepositInfo({required this.upiId, required this.payeeName, required this.minAmount, required this.maxAmount});
+}
+
+class DepositOrder {
+  final String orderId;
+  final String keyId;
+  final int amountPaise;
+
+  const DepositOrder({required this.orderId, required this.keyId, required this.amountPaise});
+
+  factory DepositOrder.fromMap(Map<String, dynamic> map) {
+    return DepositOrder(
+      orderId: map['orderId'] as String,
+      keyId: map['keyId'] as String,
+      amountPaise: (map['amount'] as num).toInt(),
+    );
+  }
+}
+
+/// Read access to the wallet, plus requests to the server.
+///
+/// This class never writes walletBalance or transactions. Firestore rules
+/// deny those writes from the client; the balance changes only inside Cloud
+/// Functions (see functions/index.js).
 class WalletRepository {
   final FirebaseFirestore _firestore;
+  final FirebaseFunctions _functions;
 
-  WalletRepository({FirebaseFirestore? firestore}) : _firestore = firestore ?? FirebaseFirestore.instance;
+  WalletRepository({FirebaseFirestore? firestore, FirebaseFunctions? functions})
+      : _firestore = firestore ?? FirebaseFirestore.instance,
+        _functions = functions ?? FirebaseFunctions.instanceFor(region: 'asia-south1');
 
   DocumentReference<Map<String, dynamic>> _userRef(String uid) => _firestore.collection('users').doc(uid);
 
@@ -47,6 +145,21 @@ class WalletRepository {
     return _userRef(uid).snapshots().map((doc) => doc.data()?['walletBalance'] ?? 0);
   }
 
+  /// Everything still waiting for a decision (pending withdrawals and manual
+  /// deposits). A separate query, so an old pending request never drops out of
+  /// the recent-history window. Equality-only, so it needs no composite index.
+  Stream<List<WalletTransaction>> watchPendingTransactions(String uid) {
+    return _transactionsRef(uid)
+        .where('status', isEqualTo: 'pending')
+        .limit(20)
+        .snapshots()
+        .map((snap) {
+      final list = snap.docs.map((d) => WalletTransaction.fromFirestore(d.id, d.data())).toList();
+      list.sort((a, b) => b.createdAt.compareTo(a.createdAt));
+      return list;
+    });
+  }
+
   Stream<List<WalletTransaction>> watchTransactions(String uid, {int limit = 50}) {
     return _transactionsRef(uid)
         .orderBy('createdAt', descending: true)
@@ -55,57 +168,103 @@ class WalletRepository {
         .map((snap) => snap.docs.map((d) => WalletTransaction.fromFirestore(d.id, d.data())).toList());
   }
 
-  /// Records a completed deposit and credits the balance. Call this AFTER
-  /// your payment gateway (UPI/card) confirms success — this method does
-  /// not itself talk to any payment provider.
+  /// Sends a finished Google Play purchase to the server. It asks Google Play
+  /// about the purchase token, credits the wallet once and consumes the
+  /// purchase. Safe to call again: a repeat never double-credits.
   ///
-  /// TODO: wire up an actual gateway (e.g. razorpay_flutter or Cashfree)
-  /// before going live. Right now nothing in pubspec.yaml handles payment
-  /// collection, so this only updates Firestore as if payment succeeded.
-  Future<void> recordDeposit({
-    required String uid,
-    required num amount,
-    required String method,
+  /// Throws for temporary problems (network, Play unavailable) so the caller
+  /// can retry; a purchase the server rejects comes back as
+  /// [DepositStatus.failed].
+  Future<PlayVerifyResult> verifyPlayPurchase({
+    required String productId,
+    required String purchaseToken,
   }) async {
-    if (amount <= 0) throw Exception('Amount must be greater than zero');
-
-    final userRef = _userRef(uid);
-    final txnRef = _transactionsRef(uid).doc();
-
-    await _firestore.runTransaction((txn) async {
-      txn.update(userRef, {'walletBalance': FieldValue.increment(amount)});
-      txn.set(txnRef, {
-        'type': TransactionType.deposit.name,
-        'amount': amount,
-        'description': 'Added via $method',
-        'createdAt': FieldValue.serverTimestamp(),
+    try {
+      final result = await _functions.httpsCallable('verifyPlayPurchase').call({
+        'productId': productId,
+        'purchaseToken': purchaseToken,
       });
-    });
+      final data = Map<String, dynamic>.from(result.data as Map);
+      final status = switch (data['status']) {
+        'credited' => DepositStatus.credited,
+        'pending' => DepositStatus.pending,
+        _ => DepositStatus.failed,
+      };
+      return PlayVerifyResult(status, (data['amount'] as num?)?.toInt() ?? 0);
+    } on FirebaseFunctionsException catch (e) {
+      if (e.code == 'permission-denied' || e.code == 'invalid-argument' || e.code == 'failed-precondition') {
+        return const PlayVerifyResult(DepositStatus.failed, 0);
+      }
+      throw Exception(_callableMessage(e, 'Could not verify the payment.'));
+    }
   }
 
-  /// Instant withdrawal — deducts immediately, no admin approval step.
-  Future<void> withdraw({
-    required String uid,
-    required num amount,
-    required String destination, // e.g. UPI ID or bank details string
+  /// Creates a Razorpay order on the server.
+  Future<DepositOrder> createDepositOrder(int amountRupees) async {
+    try {
+      final result = await _functions.httpsCallable('createDepositOrder').call({'amount': amountRupees});
+      return DepositOrder.fromMap(Map<String, dynamic>.from(result.data as Map));
+    } on FirebaseFunctionsException catch (e) {
+      throw Exception(_callableMessage(e, 'Could not create payment order.'));
+    }
+  }
+
+  /// Verifies a Razorpay payment using the orderId, paymentId, and signature.
+  Future<DepositStatus> verifyDeposit({
+    required String orderId,
+    required String paymentId,
+    required String signature,
   }) async {
-    if (amount <= 0) throw Exception('Amount must be greater than zero');
-
-    final userRef = _userRef(uid);
-    final txnRef = _transactionsRef(uid).doc();
-
-    await _firestore.runTransaction((txn) async {
-      final snap = await txn.get(userRef);
-      final balance = (snap.data()?['walletBalance'] ?? 0) as num;
-      if (balance < amount) throw Exception('Insufficient balance');
-
-      txn.update(userRef, {'walletBalance': FieldValue.increment(-amount)});
-      txn.set(txnRef, {
-        'type': TransactionType.withdrawal.name,
-        'amount': amount,
-        'description': 'Withdrawn to $destination',
-        'createdAt': FieldValue.serverTimestamp(),
+    try {
+      final result = await _functions.httpsCallable('verifyDeposit').call({
+        'orderId': orderId,
+        'paymentId': paymentId,
+        'signature': signature,
       });
-    });
+      final status = result.data as String;
+      return status == 'credited' ? DepositStatus.credited : DepositStatus.pending;
+    } on FirebaseFunctionsException catch (e) {
+      throw Exception(_callableMessage(e, 'Could not verify payment.'));
+    }
+  }
+
+  /// The UPI ID to pay for a manual deposit, plus the allowed amount range.
+  Future<DepositInfo> getDepositInfo() async {
+    try {
+      final result = await _functions.httpsCallable('getDepositInfo').call();
+      final data = Map<String, dynamic>.from(result.data as Map);
+      return DepositInfo(
+        upiId: data['upiId'] as String,
+        payeeName: (data['payeeName'] as String?) ?? 'EsportPlay',
+        minAmount: (data['minAmount'] as num).toInt(),
+        maxAmount: (data['maxAmount'] as num).toInt(),
+      );
+    } on FirebaseFunctionsException catch (e) {
+      throw Exception(_callableMessage(e, 'Could not load payment details.'));
+    }
+  }
+
+  /// Submits a deposit: the player already paid [amountRupees] by UPI and
+  /// gives the 12-digit UPI reference ([utr]). The balance is NOT changed
+  /// here; an admin checks the payment and approves it.
+  Future<void> requestDeposit({required int amountRupees, required String utr}) async {
+    try {
+      await _functions.httpsCallable('requestDeposit').call({'amount': amountRupees, 'utr': utr});
+    } on FirebaseFunctionsException catch (e) {
+      throw Exception(_callableMessage(e, 'Could not submit the deposit.'));
+    }
+  }
+
+  /// Asks for a withdrawal. The server holds the money immediately and an
+  /// admin pays it out; a rejected request is refunded automatically.
+  Future<void> requestWithdrawal({required int amountRupees, required String destination}) async {
+    try {
+      await _functions.httpsCallable('requestWithdrawal').call({
+        'amount': amountRupees,
+        'destination': destination,
+      });
+    } on FirebaseFunctionsException catch (e) {
+      throw Exception(_callableMessage(e, 'Could not request the withdrawal.'));
+    }
   }
 }

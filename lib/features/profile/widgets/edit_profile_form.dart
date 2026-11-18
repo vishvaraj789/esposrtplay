@@ -1,3 +1,4 @@
+import '../../../core/utils/free_fire_uid.dart';
 import 'package:flutter/material.dart';
 
 import '../../../core/widgets/app_textfield.dart';
@@ -96,14 +97,7 @@ class _EditProfileFormState extends State<EditProfileForm> {
             hint: 'Your in-game UID',
             icon: Icons.badge,
             keyboardType: TextInputType.number,
-            validator: (v) {
-              if (v == null || v
-                  .trim()
-                  .isEmpty) return 'UID is required';
-              if (!RegExp(r'^\d+$').hasMatch(v.trim()))
-                return 'UID must contain digits only';
-              return null;
-            },
+            validator: validateFreeFireUid,
           ),
           const SizedBox(height: 16),
           DropdownButtonFormField<String>(
