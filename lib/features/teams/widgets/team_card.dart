@@ -51,8 +51,12 @@ class TeamCard extends StatelessWidget {
                 children: [
                   Row(
                     children: [
-                      Text(team.name,
-                          style: const TextStyle(color: _kTextPrimary, fontSize: 17, fontWeight: FontWeight.w800)),
+                      Flexible(
+                        child: Text(team.name,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: const TextStyle(color: _kTextPrimary, fontSize: 17, fontWeight: FontWeight.w800)),
+                      ),
                       if (isViewerCaptain) ...[
                         const SizedBox(width: 6),
                         const CaptainBadge(),
@@ -61,6 +65,8 @@ class TeamCard extends StatelessWidget {
                   ),
                   const SizedBox(height: 4),
                   Text('${team.memberUids.length} / ${team.maxMembers} members · Tag: ${team.tag}',
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
                       style: const TextStyle(color: _kTextSecondary, fontSize: 12)),
                 ],
               ),

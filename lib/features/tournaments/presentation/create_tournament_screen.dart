@@ -16,7 +16,8 @@ class CreateTournamentScreen extends ConsumerStatefulWidget {
 class _CreateTournamentScreenState extends ConsumerState<CreateTournamentScreen> {
   final _formKey = GlobalKey<FormState>();
   final _nameController = TextEditingController();
-  final _mapController = TextEditingController();
+  final _mapController = TextEditingController(text: kFreeFireMaps.first);
+  final _entryFeeController = TextEditingController(text: '0');
   final _maxParticipantsController = TextEditingController(text: '16');
   final _firstPrizeController = TextEditingController();
   final _secondPrizeController = TextEditingController();
@@ -42,6 +43,7 @@ class _CreateTournamentScreenState extends ConsumerState<CreateTournamentScreen>
   void dispose() {
     _nameController.dispose();
     _mapController.dispose();
+    _entryFeeController.dispose();
     _maxParticipantsController.dispose();
     _firstPrizeController.dispose();
     _secondPrizeController.dispose();
@@ -86,7 +88,7 @@ class _CreateTournamentScreenState extends ConsumerState<CreateTournamentScreen>
       startTime: _startTime,
       maxParticipants: int.tryParse(_maxParticipantsController.text.trim()) ?? 16,
       currentParticipants: 0,
-      entryFee: 0,
+      entryFee: double.tryParse(_entryFeeController.text.trim()) ?? 0,
       prizePool: prizePool,
       prizeBreakdown: {
         if (first > 0) '1st': first.toDouble(),
@@ -138,7 +140,21 @@ class _CreateTournamentScreenState extends ConsumerState<CreateTournamentScreen>
               onChanged: (v) => setState(() => _mode = v ?? _mode),
             ),
             const SizedBox(height: 14),
-            _field(controller: _mapController, label: 'Map', validator: (v) => v == null || v.trim().isEmpty ? 'Required' : null),
+            DropdownButtonFormField<String>(
+              initialValue: kFreeFireMaps.contains(_mapController.text) ? _mapController.text : kFreeFireMaps.first,
+              dropdownColor: AppColors.card,
+              style: const TextStyle(color: Colors.white),
+              decoration: _decoration('Map'),
+              items: kFreeFireMaps.map((m) => DropdownMenuItem(value: m, child: Text(m))).toList(),
+              onChanged: (v) => setState(() => _mapController.text = v ?? _mapController.text),
+            ),
+            const SizedBox(height: 14),
+            _field(
+              controller: _entryFeeController,
+              label: 'Entry Fee (₹) - 0 means free',
+              keyboardType: TextInputType.number,
+              validator: (v) => (double.tryParse((v ?? '').trim()) ?? -1) < 0 ? 'Enter 0 or more' : null,
+            ),
             const SizedBox(height: 14),
             InkWell(
               onTap: _pickDateTime,

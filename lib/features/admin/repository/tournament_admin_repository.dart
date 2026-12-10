@@ -93,11 +93,30 @@ class TournamentAdminRepository {
   /// and its matches are removed. Finally the banner image is cleaned up.
   Future<void> deleteTournament(String id) async {
     try {
-      await FirebaseFunctions.instanceFor(region: 'asia-south1')
-          .httpsCallable('deleteTournament')
-          .call({'tournamentId': id});
+      final db = FirebaseFirestore.instance;
+      final tRef = db.collection('tournaments').doc(id);
+
+      Future<void> deleteAll(CollectionReference<Map<String, dynamic>> c) async {
+        final snap = await c.get();
+        for (final d in snap.docs) {
+          await d.reference.delete();
+        }
+      }
+
+      final regs = await tRef.collection('registrations').get();
+      for (final r in regs.docs) {
+        await deleteAll(r.reference.collection('private'));
+        await deleteAll(r.reference.collection('audit'));
+        await r.reference.delete();
+      }
+      final matches = await db.collection('matches').where('tournamentId', isEqualTo: id).get();
+      for (final m in matches.docs) {
+        await deleteAll(m.reference.collection('private'));
+        await m.reference.delete();
+      }
+      await tRef.delete();
       await _deleteBannerQuietly(id);
-    } on FirebaseFunctionsException catch (e) {
+    } on FirebaseException catch (e) {
       throw Exception(e.message ?? 'Could not delete the tournament.');
     }
   }

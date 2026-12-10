@@ -51,6 +51,7 @@ import '../features/admin/presentation/admin_match_create_screen.dart';
 import '../features/admin/presentation/admin_match_manage_screen.dart';
 import '../features/results/presentation/admin_match_results_screen.dart';
 import '../features/admin/presentation/admin_announcements_screen.dart';
+import '../features/admin/presentation/admin_wallet_requests_screen.dart';
 
 import '../features/matches/presentation/matches_screen.dart';
 import '../features/matches/presentation/match_details_screen.dart';
@@ -270,6 +271,7 @@ final routerProvider = Provider<GoRouter>((ref) {
       GoRoute(path: Routes.adminRegistrations, builder: (_, __) => const AdminRegistrationsScreen()),
 
       GoRoute(path: Routes.adminReports, builder: (_, __) => const AdminReportsScreen()),
+      GoRoute(path: Routes.adminWalletRequests, builder: (_, __) => const AdminWalletRequestsScreen()),
       // ---- Help & support (player) ----
       GoRoute(path: Routes.support, builder: (_, __) => const SupportHubScreen()),
       GoRoute(path: Routes.supportTickets, builder: (_, __) => const MyTicketsScreen()),

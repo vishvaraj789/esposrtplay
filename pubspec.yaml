@@ -50,6 +50,9 @@ dependencies:
   cloud_functions: ^6.5.0
   razorpay_flutter: ^1.4.7
   pay: ^3.0.0
+  android_intent_plus: ^6.1.0
+  firebase_app_check: ^0.4.9
+  qr_flutter: ^4.1.0
 
 dev_dependencies:
   flutter_test:

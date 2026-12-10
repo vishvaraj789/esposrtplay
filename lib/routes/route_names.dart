@@ -123,6 +123,7 @@ class Routes {
   static const adminAppeal = '/admin/support/appeals/:id';
   static String adminAppealPath(String id) => '/admin/support/appeals/${Uri.encodeComponent(id)}';
 
+  static const adminWalletRequests = '/admin/wallet-requests';
   static const adminReports = '/admin/reports';
   static const adminReportDetails = '/admin/reports/:id';
   static String adminReportDetailsPath(String id) => '/admin/reports/${Uri.encodeComponent(id)}';

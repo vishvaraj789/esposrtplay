@@ -54,4 +54,11 @@
             <data android:scheme="upi"/>
         </intent>
     </queries>
+    <queries>
+        <package android:name="com.google.android.apps.nbu.paisa.user" />
+        <intent>
+            <action android:name="android.intent.action.VIEW" />
+            <data android:scheme="upi" />
+        </intent>
+    </queries>
 </manifest>

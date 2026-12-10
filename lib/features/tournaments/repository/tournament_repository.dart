@@ -1,14 +1,15 @@
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:cloud_functions/cloud_functions.dart';
 
-import '../model/registration_models.dart';
 import '../model/tournament_model.dart';
 
 class TournamentRepository {
   final FirebaseFirestore _firestore;
+  final FirebaseFunctions _functions;
 
-  TournamentRepository({FirebaseFirestore? firestore})
-      : _firestore = firestore ?? FirebaseFirestore.instance;
+  TournamentRepository({FirebaseFirestore? firestore, FirebaseFunctions? functions})
+      : _firestore = firestore ?? FirebaseFirestore.instance,
+        _functions = functions ?? FirebaseFunctions.instanceFor(region: 'asia-south1');
 
   CollectionReference<Map<String, dynamic>> get _tournaments => _firestore.collection('tournaments');
   CollectionReference<Map<String, dynamic>> get _matches => _firestore.collection('matches');
@@ -57,47 +58,67 @@ class TournamentRepository {
         .map((snap) => snap.docs.map((d) => TeamRegistration.fromFirestore(d.id, d.data())).toList());
   }
 
-  FirebaseFunctions get _functions => FirebaseFunctions.instanceFor(region: 'asia-south1');
+  // --- Registration (Cloud Functions) ---
+  // The functions read every player's profile (the app can only read its own),
+  // take the entry fee from the wallet, and write the roster. The app is not
+  // allowed to do any of that itself.
 
-  /// Asks the server what would stop this entry from registering, without
-  /// registering. Free Fire UIDs, team size, duplicates and the
-  /// registration window are all judged on the server, never trusted from here.
-  /// [teamId] is ignored for Solo tournaments (the player is the entry).
+  Future<dynamic> _call(String name, Map<String, dynamic> data, String fallback) async {
+    try {
+      final res = await _functions.httpsCallable(name).call(data);
+      return res.data;
+    } on FirebaseFunctionsException catch (e) {
+      if (e.code == 'unavailable' || e.code == 'deadline-exceeded') {
+        throw Exception('Network problem. Check your connection and try again.');
+      }
+      final msg = (e.message ?? '').trim();
+      throw Exception(msg.isNotEmpty && e.code != 'internal' && e.code != 'unknown' ? msg : fallback);
+    }
+  }
+
+  /// Dry run: what would stop this entry from registering (including a
+  /// wallet balance that is too low for the entry fee).
   Future<RegistrationCheck> checkEligibility({required String tournamentId, String? teamId}) async {
-    try {
-      final result = await _functions
-          .httpsCallable('joinTournament')
-          .call({'tournamentId': tournamentId, 'teamId': teamId, 'dryRun': true});
-      return RegistrationCheck.fromMap(Map<String, dynamic>.from(result.data as Map));
-    } on FirebaseFunctionsException catch (e) {
-      throw Exception(e.message ?? 'Could not check eligibility.');
-    }
+    final data = Map<String, dynamic>.from((await _call(
+      'joinTournament',
+      {'tournamentId': tournamentId, if (teamId != null) 'teamId': teamId, 'dryRun': true},
+      'Could not check eligibility. Check your connection and try again.',
+    )) as Map);
+    return RegistrationCheck(
+      eligible: data['eligible'] == true,
+      issues: List<String>.from((data['issues'] as List?) ?? const []),
+      requiredPlayers: (data['requiredPlayers'] as num?)?.toInt() ?? 1,
+    );
   }
 
-  /// Registers. The server re-runs every check and takes
-  /// the slot in one transaction. Returns the registration id (the team id, or
-  /// the player's uid in Solo).
+  /// Registers and charges the entry fee. Returns the registration id (the
+  /// team id, or the uid in Solo).
   Future<String> joinTournament({required String tournamentId, String? teamId}) async {
-    try {
-      final result = await _functions
-          .httpsCallable('joinTournament')
-          .call({'tournamentId': tournamentId, 'teamId': teamId});
-      final data = Map<String, dynamic>.from(result.data as Map);
-      return data['registrationId'] as String;
-    } on FirebaseFunctionsException catch (e) {
-      throw Exception(e.message ?? 'Could not register.');
-    }
+    final data = Map<String, dynamic>.from((await _call(
+      'joinTournament',
+      {'tournamentId': tournamentId, if (teamId != null) 'teamId': teamId},
+      'Could not register. Please try again.',
+    )) as Map);
+    return (data['registrationId'] ?? '').toString();
   }
 
-  /// Cancels while the window allows. The server frees the slot.
+  /// Cancels while the window allows. Frees the slot and refunds the fee.
   Future<void> cancelRegistration({required String tournamentId, required String registrationId}) async {
-    try {
-      await _functions
-          .httpsCallable('cancelRegistration')
-          .call({'tournamentId': tournamentId, 'registrationId': registrationId});
-    } on FirebaseFunctionsException catch (e) {
-      throw Exception(e.message ?? 'Could not cancel the registration.');
-    }
+    await _call(
+      'cancelRegistration',
+      {'tournamentId': tournamentId, 'registrationId': registrationId},
+      'Could not cancel the registration.',
+    );
+  }
+
+  /// Re-reads every player's profile into the roster (picks up UIDs that were
+  /// added after registering).
+  Future<void> refreshRoster({required String tournamentId, required String registrationId}) async {
+    await _call(
+      'refreshRoster',
+      {'tournamentId': tournamentId, 'registrationId': registrationId},
+      'Could not refresh the players.',
+    );
   }
 
   Stream<TeamRegistration?> watchRegistration(String tournamentId, String registrationId) {

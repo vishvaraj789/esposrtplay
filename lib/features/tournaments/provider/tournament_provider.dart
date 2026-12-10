@@ -1,6 +1,5 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
-import '../model/registration_models.dart';
 import '../model/tournament_model.dart';
 import '../repository/tournament_repository.dart';
 

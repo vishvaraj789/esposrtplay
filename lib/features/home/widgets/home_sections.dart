@@ -10,6 +10,7 @@ import '../../matches/widgets/match_card.dart';
 import '../../notifications/provider/notification_provider.dart';
 import '../../tournaments/model/tournament_model.dart';
 import '../provider/home_dashboard_provider.dart';
+import 'home_style.dart';
 
 const _months = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
 
@@ -28,16 +29,46 @@ class _Header extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return Padding(
-      padding: const EdgeInsets.only(bottom: 10),
+      padding: const EdgeInsets.only(bottom: 12),
       child: Row(
-        mainAxisAlignment: MainAxisAlignment.spaceBetween,
         children: [
-          Text(title, style: const TextStyle(color: Colors.white, fontSize: 16, fontWeight: FontWeight.w700)),
+          Container(
+            width: 4,
+            height: 18,
+            decoration: BoxDecoration(
+              gradient: const LinearGradient(
+                begin: Alignment.topCenter,
+                end: Alignment.bottomCenter,
+                colors: [AppColors.orange, AppColors.pink],
+              ),
+              borderRadius: BorderRadius.circular(2),
+            ),
+          ),
+          const SizedBox(width: 10),
+          Expanded(
+            child: Text(title,
+                style: const TextStyle(
+                    color: Colors.white, fontSize: 17, fontWeight: FontWeight.w800, letterSpacing: -0.2)),
+          ),
           if (onSeeAll != null)
-            GestureDetector(
+            InkWell(
+              borderRadius: BorderRadius.circular(20),
               onTap: onSeeAll,
-              child: const Text('See all',
-                  style: TextStyle(color: AppColors.secondary, fontSize: 12.5, fontWeight: FontWeight.w600)),
+              child: Container(
+                padding: const EdgeInsets.fromLTRB(11, 5, 6, 5),
+                decoration: BoxDecoration(
+                  color: AppColors.secondary.withValues(alpha: 0.10),
+                  borderRadius: BorderRadius.circular(20),
+                ),
+                child: const Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Text('See all',
+                        style: TextStyle(color: AppColors.secondary, fontSize: 12, fontWeight: FontWeight.w700)),
+                    Icon(Icons.chevron_right_rounded, size: 16, color: AppColors.secondary),
+                  ],
+                ),
+              ),
             ),
         ],
       ),
@@ -53,10 +84,10 @@ class _Chip extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+      padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 3),
       decoration: BoxDecoration(
-        color: color.withValues(alpha: 0.15),
-        borderRadius: BorderRadius.circular(8),
+        color: color.withValues(alpha: 0.14),
+        borderRadius: BorderRadius.circular(20),
       ),
       child: Text(text, style: TextStyle(color: color, fontSize: 10.5, fontWeight: FontWeight.w700)),
     );
@@ -71,19 +102,18 @@ class _CardShell extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return Material(
-      color: AppColors.card,
-      borderRadius: BorderRadius.circular(16),
-      child: InkWell(
-        borderRadius: BorderRadius.circular(16),
-        onTap: onTap,
-        child: Container(
-          padding: const EdgeInsets.all(12),
-          decoration: BoxDecoration(
-            borderRadius: BorderRadius.circular(16),
-            border: Border.all(color: highlight ? AppColors.secondary.withValues(alpha: 0.5) : AppColors.hairline),
-          ),
-          child: child,
+    return Container(
+      decoration: HomeStyle.card(
+        border: highlight ? AppColors.secondary.withValues(alpha: 0.55) : null,
+        glow: highlight ? AppColors.secondary : null,
+      ),
+      child: Material(
+        color: Colors.transparent,
+        borderRadius: BorderRadius.circular(HomeStyle.radius),
+        clipBehavior: Clip.antiAlias,
+        child: InkWell(
+          onTap: onTap,
+          child: Padding(padding: const EdgeInsets.all(14), child: child),
         ),
       ),
     );

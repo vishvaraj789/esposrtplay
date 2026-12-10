@@ -6,7 +6,6 @@ import '../../../core/widgets/app_dialog.dart';
 import '../../../routes/route_names.dart';
 import '../../auth/provider/auth_provider.dart';
 import '../../support/models/support_models.dart';
-import '../model/registration_models.dart';
 import '../model/tournament_model.dart';
 import '../provider/tournament_provider.dart';
 import '../widgets/tournament_list_card.dart';
@@ -70,7 +69,7 @@ class RegistrationDetailsScreen extends ConsumerWidget {
               _DetailsCard(reg: reg, tournament: tournament, tournamentId: tournamentId),
               if (roster.isNotEmpty) ...[
                 const SizedBox(height: 14),
-                _RosterCard(roster: roster),
+                _RosterCard(tournamentId: tournamentId, reg: reg, roster: roster),
               ],
               if (tournament != null) ...[
                 const SizedBox(height: 14),
@@ -238,7 +237,7 @@ class _DetailsCard extends StatelessWidget {
       if (tournament != null) ('Mode', modeLabel(tournament!.mode)),
       if (tournament != null) ('Starts', formatDateTime(tournament!.startTime)),
       (reg.isSolo ? 'Player' : 'Team', reg.teamName),
-      ('Entry fee', 'Free'),
+      ('Entry fee', reg.entryFee > 0 ? '\u20B9${reg.entryFee % 1 == 0 ? reg.entryFee.toInt() : reg.entryFee}' : 'Free'),
     ];
 
     return Container(
@@ -276,9 +275,52 @@ class _DetailsCard extends StatelessWidget {
   }
 }
 
-class _RosterCard extends StatelessWidget {
+class _RosterCard extends ConsumerStatefulWidget {
+  final String tournamentId;
+  final TeamRegistration reg;
   final List<RosterMember> roster;
-  const _RosterCard({required this.roster});
+  const _RosterCard({required this.tournamentId, required this.reg, required this.roster});
+
+  @override
+  ConsumerState<_RosterCard> createState() => _RosterCardState();
+}
+
+class _RosterCardState extends ConsumerState<_RosterCard> {
+  static const _kAmber = Color(0xFFFFC24B);
+  bool _refreshing = false;
+
+  bool get _missing => widget.roster.any((m) => m.freeFireUid.trim().isEmpty);
+
+  bool get _isOwner {
+    final uid = ref.read(authStateProvider).value?.uid;
+    return widget.reg.captainUid == null || widget.reg.captainUid == uid;
+  }
+
+  @override
+  void initState() {
+    super.initState();
+    // Teammates may have added their UID since registering: pick it up once.
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted && _missing && _isOwner) _refresh(auto: true);
+    });
+  }
+
+  Future<void> _refresh({bool auto = false}) async {
+    if (_refreshing) return;
+    setState(() => _refreshing = true);
+    try {
+      await ref.read(tournamentRepositoryProvider).refreshRoster(
+        tournamentId: widget.tournamentId,
+        registrationId: widget.reg.teamId,
+      );
+    } catch (e) {
+      if (!auto && mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(_clean(e))));
+      }
+    } finally {
+      if (mounted) setState(() => _refreshing = false);
+    }
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -294,7 +336,7 @@ class _RosterCard extends StatelessWidget {
         children: [
           const Text('Players', style: TextStyle(color: Colors.white, fontSize: 15, fontWeight: FontWeight.w700)),
           const SizedBox(height: 10),
-          for (final m in roster)
+          for (final m in widget.roster)
             Padding(
               padding: const EdgeInsets.symmetric(vertical: 5),
               child: Row(
@@ -305,10 +347,31 @@ class _RosterCard extends StatelessWidget {
                         overflow: TextOverflow.ellipsis,
                         style: const TextStyle(color: Colors.white, fontSize: 13, fontWeight: FontWeight.w600)),
                   ),
-                  Text('UID ${m.freeFireUid}', style: const TextStyle(color: _kTextSecondary, fontSize: 12.5)),
+                  const SizedBox(width: 12),
+                  m.freeFireUid.trim().isEmpty
+                      ? const Text('UID not added', style: TextStyle(color: _kAmber, fontSize: 12.5))
+                      : Text('UID ${m.freeFireUid}',
+                      style: const TextStyle(color: _kTextSecondary, fontSize: 12.5)),
                 ],
               ),
             ),
+          if (_missing && _isOwner) ...[
+            const SizedBox(height: 8),
+            const Text(
+              'Some players have not added their Free Fire UID to their profile. '
+                  'Ask them to add it, then refresh.',
+              style: TextStyle(color: _kTextSecondary, fontSize: 12, height: 1.4),
+            ),
+            const SizedBox(height: 6),
+            TextButton.icon(
+              onPressed: _refreshing ? null : () => _refresh(),
+              icon: _refreshing
+                  ? const SizedBox(width: 14, height: 14, child: CircularProgressIndicator(strokeWidth: 2))
+                  : const Icon(Icons.refresh, size: 16),
+              label: const Text('Refresh UIDs'),
+              style: TextButton.styleFrom(foregroundColor: _kGreen, padding: EdgeInsets.zero),
+            ),
+          ],
         ],
       ),
     );

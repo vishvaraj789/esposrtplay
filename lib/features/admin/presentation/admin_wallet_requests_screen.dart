@@ -1,4 +1,5 @@
-import 'package:cloud_functions/cloud_functions.dart';
+import 'package:cloud_firestore/cloud_firestore.dart';
+import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -10,7 +11,6 @@ const _kTextSecondary = Color(0xFF9CA0AF);
 const _kGreen = Color(0xFF3DDC84);
 const _kRed = Color(0xFFFF3D5A);
 
-FirebaseFunctions get _functions => FirebaseFunctions.instanceFor(region: 'asia-south1');
 
 class _WalletRequest {
   final String id;
@@ -44,13 +44,99 @@ class _Pending {
   const _Pending(this.deposits, this.withdrawals);
 }
 
+Map<String, dynamic> _shape(QueryDocumentSnapshot<Map<String, dynamic>> d) {
+  final x = d.data();
+  return {
+    'id': d.id,
+    'uid': x['uid'] ?? '',
+    'amount': x['amount'] ?? 0,
+    'utr': x['utr'],
+    'destination': x['destination'],
+    'createdAtMs': (x['createdAt'] as Timestamp?)?.millisecondsSinceEpoch ?? 0,
+  };
+}
+
 final _pendingProvider = FutureProvider.autoDispose<_Pending>((ref) async {
-  final result = await _functions.httpsCallable('adminListWalletRequests').call();
-  final data = Map<String, dynamic>.from(result.data as Map);
-  List<_WalletRequest> parse(String key) =>
-      ((data[key] as List?) ?? const []).map((e) => _WalletRequest.fromMap(e as Map)).toList();
-  return _Pending(parse('deposits'), parse('withdrawals'));
+  final db = FirebaseFirestore.instance;
+  final results = await Future.wait([
+    db.collection('depositRequests').where('status', isEqualTo: 'pending').limit(100).get(),
+    db.collection('withdrawalRequests').where('status', isEqualTo: 'pending').limit(100).get(),
+  ]);
+  List<_WalletRequest> parse(QuerySnapshot<Map<String, dynamic>> q) {
+    final list = q.docs.map((d) => _WalletRequest.fromMap(_shape(d))).toList();
+    list.sort((a, b) => b.createdAt.compareTo(a.createdAt));
+    return list;
+  }
+
+  return _Pending(parse(results[0]), parse(results[1]));
 });
+
+/// Approve / reject, written straight to Firestore (free plan, no Cloud
+/// Functions). Each one is a transaction, so a request is never applied twice.
+Future<void> _runAdminAction(String function, Map<String, dynamic> data) async {
+  final db = FirebaseFirestore.instance;
+  final admin = FirebaseAuth.instance.currentUser?.uid ?? '';
+  final approve = data['action'] == 'approve';
+  final note = (data['note'] ?? '').toString();
+
+  if (function == 'reviewDeposit') {
+    final ref = db.collection('depositRequests').doc(data['depositId'] as String);
+    await db.runTransaction((tx) async {
+      final snap = await tx.get(ref);
+      if (!snap.exists) throw Exception('Deposit request not found.');
+      final d = snap.data()!;
+      if (d['status'] != 'pending') throw Exception('Already reviewed.');
+      if (!approve) {
+        tx.update(ref, {'status': 'rejected', 'note': note, 'reviewedAt': FieldValue.serverTimestamp(), 'reviewedBy': admin});
+        return;
+      }
+      final amount = (d['amount'] as num).toInt();
+      final userRef = db.collection('users').doc(d['uid'] as String);
+      tx.update(userRef, {'walletBalance': FieldValue.increment(amount)});
+      tx.set(userRef.collection('transactions').doc(ref.id), {
+        'type': 'deposit',
+        'amount': amount,
+        'status': 'completed',
+        'description': 'UPI deposit (UTR ${d['utr']})',
+        'createdAt': FieldValue.serverTimestamp(),
+      });
+      tx.update(ref, {'status': 'approved', 'reviewedAt': FieldValue.serverTimestamp(), 'reviewedBy': admin});
+    });
+  } else if (function == 'reviewWithdrawal') {
+    final ref = db.collection('withdrawalRequests').doc(data['withdrawalId'] as String);
+    await db.runTransaction((tx) async {
+      final snap = await tx.get(ref);
+      if (!snap.exists) throw Exception('Withdrawal request not found.');
+      final w = snap.data()!;
+      if (w['status'] != 'pending') throw Exception('Already reviewed.');
+      if (!approve) {
+        tx.update(ref, {'status': 'rejected', 'note': note, 'reviewedAt': FieldValue.serverTimestamp(), 'reviewedBy': admin});
+        return;
+      }
+      final amount = (w['amount'] as num).toInt();
+      final userRef = db.collection('users').doc(w['uid'] as String);
+      final user = await tx.get(userRef);
+      final balance = (user.data()?['walletBalance'] as num?) ?? 0;
+      if (balance < amount) throw Exception('The player no longer has enough balance (₹$balance).');
+      tx.update(userRef, {'walletBalance': FieldValue.increment(-amount)});
+      tx.set(userRef.collection('transactions').doc(ref.id), {
+        'type': 'withdrawal',
+        'amount': amount,
+        'status': 'completed',
+        'description': 'Withdrawal to ${w['destination']}',
+        'createdAt': FieldValue.serverTimestamp(),
+      });
+      tx.update(ref, {
+        'status': 'paid',
+        'payoutRef': (data['payoutRef'] ?? '').toString(),
+        'reviewedAt': FieldValue.serverTimestamp(),
+        'reviewedBy': admin,
+      });
+    });
+  } else {
+    throw Exception('Unknown action.');
+  }
+}
 
 /// Admin: confirm deposits that players paid by UPI, and mark withdrawals paid.
 class AdminWalletRequestsScreen extends ConsumerWidget {
@@ -192,12 +278,13 @@ class _RequestCardState extends ConsumerState<_RequestCard> {
   Future<void> _call(String function, Map<String, dynamic> data, String doneMessage) async {
     setState(() => _busy = true);
     try {
-      await _functions.httpsCallable(function).call(data);
+      await _runAdminAction(function, data);
       ref.invalidate(_pendingProvider);
       if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(doneMessage)));
-    } on FirebaseFunctionsException catch (e) {
+    } catch (e) {
       if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(e.message ?? 'Something went wrong.')));
+        ScaffoldMessenger.of(context).showSnackBar(
+            SnackBar(content: Text(e.toString().replaceFirst('Exception: ', ''))));
       }
     } finally {
       if (mounted) setState(() => _busy = false);

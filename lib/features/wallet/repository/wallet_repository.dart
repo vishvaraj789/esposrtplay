@@ -1,9 +1,10 @@
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:cloud_functions/cloud_functions.dart';
+import 'package:firebase_auth/firebase_auth.dart';
 
 import '../../../core/utils/money.dart';
 
-enum TransactionType { deposit, withdrawal, entryFee, prizePayout }
+enum TransactionType { deposit, withdrawal, entryFee, prizePayout, refund }
 
 TransactionType _typeFromString(String s) =>
     TransactionType.values.firstWhere((e) => e.name == s, orElse: () => TransactionType.deposit);
@@ -49,7 +50,8 @@ class WalletTransaction {
 
   Money get money => Money(amountPaise);
   TransactionStatus get state => _statusFromString(status);
-  bool get isCredit => type == TransactionType.deposit || type == TransactionType.prizePayout;
+  bool get isCredit =>
+      type == TransactionType.deposit || type == TransactionType.prizePayout || type == TransactionType.refund;
   bool get isPending => state == TransactionStatus.pending;
 
   factory WalletTransaction.fromFirestore(String id, Map<String, dynamic> data) {
@@ -229,18 +231,59 @@ class WalletRepository {
   }
 
   /// The UPI ID to pay for a manual deposit, plus the allowed amount range.
+  ///
+  /// Read straight from Firestore `config/payment` (works on the free Spark
+  /// plan, no Cloud Function needed). The UPI ID is not a secret: every player
+  /// pays it. Fields: upiId (text), payeeName (text), minAmount, maxAmount.
   Future<DepositInfo> getDepositInfo() async {
     try {
-      final result = await _functions.httpsCallable('getDepositInfo').call();
-      final data = Map<String, dynamic>.from(result.data as Map);
-      return DepositInfo(
-        upiId: data['upiId'] as String,
-        payeeName: (data['payeeName'] as String?) ?? 'EsportPlay',
-        minAmount: (data['minAmount'] as num).toInt(),
-        maxAmount: (data['maxAmount'] as num).toInt(),
-      );
-    } on FirebaseFunctionsException catch (e) {
-      throw Exception(_callableMessage(e, 'Could not load payment details.'));
+      final snap = await _firestore.collection('config').doc('payment').get();
+      final data = snap.data();
+      final upiId = (data?['upiId'] is String) ? (data!['upiId'] as String).trim() : '';
+      if (upiId.isEmpty) throw Exception('Adding money is not set up yet.');
+
+      int number(Object? v, int fallback) {
+        final n = v is num ? v : num.tryParse('${v ?? ''}'.trim());
+        return (n == null || !n.isFinite || n < 1) ? fallback : n.floor();
+      }
+
+      final min = number(data?['minAmount'], 10);
+      var max = number(data?['maxAmount'], 50000);
+      if (max < min) max = min;
+      final name = (data?['payeeName'] is String && (data!['payeeName'] as String).trim().isNotEmpty)
+          ? (data['payeeName'] as String).trim()
+          : 'EsportPlay';
+      return DepositInfo(upiId: upiId, payeeName: name, minAmount: min, maxAmount: max);
+    } on FirebaseException catch (e) {
+      if (e.code == 'permission-denied') {
+        throw Exception('Payment details are locked. Update the Firestore rules for config/payment.');
+      }
+      throw Exception('Could not load payment details.');
+    }
+  }
+
+  /// Records that the player paid by UPI, for the admin to check and approve.
+  /// Free route: a plain Firestore write (no Cloud Function). The balance is NOT
+  /// changed here. The document id is `<uid>_<utr>`, so the same player cannot
+  /// submit the same UTR twice.
+  Future<void> submitDepositRequest({
+    required String uid,
+    required int amountRupees,
+    required String utr,
+  }) async {
+    try {
+      await _firestore.collection('depositRequests').doc('${uid}_$utr').set({
+        'uid': uid,
+        'amount': amountRupees,
+        'utr': utr,
+        'status': 'pending',
+        'createdAt': FieldValue.serverTimestamp(),
+      });
+    } on FirebaseException catch (e) {
+      if (e.code == 'permission-denied') {
+        throw Exception('This UTR was already submitted, or the details are not valid.');
+      }
+      throw Exception('Could not submit. Check your internet connection and try again.');
     }
   }
 
@@ -255,16 +298,24 @@ class WalletRepository {
     }
   }
 
-  /// Asks for a withdrawal. The server holds the money immediately and an
-  /// admin pays it out; a rejected request is refunded automatically.
+  /// Asks for a withdrawal. Nothing is held yet: the admin pays the player by
+  /// UPI and marks it paid, which deducts the balance (free plan, no Functions).
   Future<void> requestWithdrawal({required int amountRupees, required String destination}) async {
+    final uid = FirebaseAuth.instance.currentUser?.uid;
+    if (uid == null) throw Exception('Please sign in again.');
     try {
-      await _functions.httpsCallable('requestWithdrawal').call({
+      await _firestore.collection('withdrawalRequests').add({
+        'uid': uid,
         'amount': amountRupees,
-        'destination': destination,
+        'destination': destination.trim(),
+        'status': 'pending',
+        'createdAt': FieldValue.serverTimestamp(),
       });
-    } on FirebaseFunctionsException catch (e) {
-      throw Exception(_callableMessage(e, 'Could not request the withdrawal.'));
+    } on FirebaseException catch (e) {
+      if (e.code == 'permission-denied') {
+        throw Exception('You can only withdraw up to your wallet balance.');
+      }
+      throw Exception('Could not request the withdrawal.');
     }
   }
 }

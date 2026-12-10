@@ -6,6 +6,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:image_picker/image_picker.dart';
 
+import '../../../core/constants/admin_config.dart';
 import '../../../core/theme/app_colors.dart';
 import '../../../core/widgets/app_button.dart';
 import '../../../core/widgets/app_textfield.dart';
@@ -56,6 +57,7 @@ class _AdminTournamentFormScreenState extends ConsumerState<AdminTournamentFormS
   final _map = TextEditingController();
   final _maxTeams = TextEditingController(text: '12');
   final _prizePool = TextEditingController(text: '0');
+  final _entryFee = TextEditingController(text: '0');
   final _rules = TextEditingController();
   final _game = TextEditingController(text: _kGame);
 
@@ -87,6 +89,7 @@ class _AdminTournamentFormScreenState extends ConsumerState<AdminTournamentFormS
     _map.dispose();
     _maxTeams.dispose();
     _prizePool.dispose();
+    _entryFee.dispose();
     _rules.dispose();
     _game.dispose();
     super.dispose();
@@ -101,6 +104,7 @@ class _AdminTournamentFormScreenState extends ConsumerState<AdminTournamentFormS
     _map.text = t.map;
     _maxTeams.text = t.maxParticipants.toString();
     _prizePool.text = t.prizePool.toString();
+    _entryFee.text = t.entryFee == t.entryFee.roundToDouble() ? t.entryFee.toStringAsFixed(0) : t.entryFee.toString();
     _rules.text = t.rules;
     _mode = t.mode;
     _matchType =
@@ -215,12 +219,30 @@ class _AdminTournamentFormScreenState extends ConsumerState<AdminTournamentFormS
                     color: Colors.white54, fontSize: 12)),
               ),
             const SizedBox(height: 14),
-            AppTextField(controller: _map,
-                label: 'Map',
-                hint: 'Bermuda',
-                validator: _required),
+            Builder(builder: (_) {
+              if (_map.text.trim().isEmpty) _map.text = kFreeFireMaps.first;
+              final current = _map.text.trim();
+              // An older tournament may use a map that is not in the list;
+              // keep it selectable so editing never silently changes it.
+              final maps = kFreeFireMaps.contains(current)
+                  ? kFreeFireMaps
+                  : [...kFreeFireMaps, current];
+              return _select<String>(
+                'Map',
+                current,
+                maps,
+                    (v) => setState(() => _map.text = v),
+              );
+            }),
 
             _sectionTitle('Prize & slots'),
+            AppTextField(
+              controller: _entryFee,
+              label: 'Entry fee (₹) - 0 means free',
+              keyboardType: const TextInputType.numberWithOptions(decimal: true),
+              validator: _nonNegativeNumber,
+            ),
+            const SizedBox(height: 14),
             AppTextField(
               controller: _prizePool,
               label: 'Prize pool (₹)',
@@ -554,7 +576,8 @@ class _AdminTournamentFormScreenState extends ConsumerState<AdminTournamentFormS
     final user = FirebaseAuth.instance.currentUser;
     final token = await user?.getIdTokenResult(true);
     debugPrint('[admin] claims=${token?.claims}');
-    if (token?.claims?['admin'] != true) {
+    final isAdminEmail = user?.email?.toLowerCase() == kAdminEmail.toLowerCase() && (user?.emailVerified ?? false);
+    if (token?.claims?['admin'] != true && !isAdminEmail) {
       messenger.showSnackBar(
         const SnackBar(
           content: Text(
@@ -571,7 +594,7 @@ class _AdminTournamentFormScreenState extends ConsumerState<AdminTournamentFormS
       'mode': (_rule?.lockedMode ?? _mode).name,
       'matchType': _matchType,
       'map': _map.text.trim(),
-      'entryFee': 0,
+      'entryFee': double.parse(_entryFee.text),
       'prizePool': double.parse(_prizePool.text),
       'maxParticipants': int.parse(_maxTeams.text),
       'registrationStart': Timestamp.fromDate(_regStart!),

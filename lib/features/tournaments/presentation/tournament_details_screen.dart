@@ -249,7 +249,7 @@ class _InfoGrid extends StatelessWidget {
           Row(
             children: [
               Expanded(child: _InfoTile(label: 'Starts', value: _formatStart(tournament.startTime))),
-              Expanded(child: _InfoTile(label: 'Entry Fee', value: 'Free')),
+              Expanded(child: _InfoTile(label: 'Entry Fee', value: tournament.entryFee > 0 ? '₹${tournament.entryFee.toStringAsFixed(0)}' : 'Free')),
             ],
           ),
           const SizedBox(height: 14),

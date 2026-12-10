@@ -3,6 +3,18 @@ import 'package:cloud_firestore/cloud_firestore.dart';
 import '../../results/models/scoring_rules.dart';
 
 enum TournamentStatus { live, upcoming, completed, cancelled }
+
+/// Free Fire MAX maps an admin can pick for a tournament.
+const List<String> kFreeFireMaps = [
+  'Bermuda',
+  'Bermuda Remastered',
+  'Purgatory',
+  'Kalahari',
+  'Alpine',
+  'NeXTerra',
+  'Solara',
+  'All Maps',
+];
 enum TournamentMode { solo, duo, squad, clashSquad }
 
 /// Players needed per entry: Solo 1, Duo 2, Squad 4, Clash Squad 4.
@@ -118,7 +130,7 @@ class Tournament {
       startTime: (data['startTime'] as Timestamp?)?.toDate() ?? DateTime.now(),
       maxParticipants: data['maxParticipants'] ?? 0,
       currentParticipants: data['currentParticipants'] ?? 0,
-      entryFee: 0, // every tournament is free to join
+      entryFee: (data['entryFee'] as num?)?.toDouble() ?? 0,
       prizePool: (data['prizePool'] ?? 0).toDouble(),
       prizeBreakdown: Map<String, double>.from(
         (data['prizeBreakdown'] ?? {}).map((k, v) => MapEntry(k.toString(), (v as num).toDouble())),
@@ -209,7 +221,7 @@ class TeamRegistration {
       // Admin screens write `status`; older player-side writes used
       // `registrationStatus`. Read the new field first, fall back to the old.
       status: _registrationStatusFromString(data['status'] ?? data['registrationStatus']),
-      entryFee: 0, // every tournament is free to join
+      entryFee: (data['entryFee'] as num?) ?? 0,
       paymentStatus: _paymentStatusFromString(data['paymentStatus']),
       statusReason: data['statusReason'],
       captainUid: data['captainUid'],
@@ -327,4 +339,47 @@ String _modeLabel(TournamentMode mode) {
     case TournamentMode.clashSquad:
       return 'CLASH SQUAD';
   }
+}
+
+/// One player in a registration's private roster:
+/// tournaments/{id}/registrations/{regId}/private/roster { members: [...] }
+class RosterMember {
+  final String uid;
+  final String name;
+  final String nickname;
+  final String freeFireUid;
+
+  const RosterMember({
+    required this.uid,
+    required this.name,
+    required this.nickname,
+    required this.freeFireUid,
+  });
+
+  factory RosterMember.fromMap(Map<String, dynamic> data) => RosterMember(
+    uid: (data['uid'] ?? '').toString(),
+    name: (data['name'] ?? '').toString(),
+    nickname: (data['nickname'] ?? '').toString(),
+    freeFireUid: (data['freeFireUid'] ?? '').toString(),
+  );
+
+  Map<String, dynamic> toMap() => {
+    'uid': uid,
+    'name': name,
+    'nickname': nickname,
+    'freeFireUid': freeFireUid,
+  };
+}
+
+/// Result of a dry-run eligibility check before registering.
+class RegistrationCheck {
+  final bool eligible;
+  final List<String> issues;
+  final int requiredPlayers;
+
+  const RegistrationCheck({
+    required this.eligible,
+    required this.issues,
+    required this.requiredPlayers,
+  });
 }

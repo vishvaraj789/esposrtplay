@@ -1,5 +1,6 @@
 {
   "provider": "google_pay",
+  "referenceUrl": "https://YOUR-WEBSITE.example",
   "data": {
     "environment": "TEST",
     "apiVersion": 2,
@@ -10,8 +11,8 @@
         "tokenizationSpecification": {
           "type": "PAYMENT_GATEWAY",
           "parameters": {
-            "gateway": "razorpay",
-            "gatewayMerchantId": "YOUR_RAZORPAY_KEY_ID"
+            "gateway": "razorpayindia",
+            "gatewayMerchantId": "FILLED_IN_FROM_SERVER"
           }
         },
         "parameters": {

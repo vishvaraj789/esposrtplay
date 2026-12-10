@@ -184,6 +184,12 @@ class AdminDashboardScreen extends ConsumerWidget {
                   onTap: () => context.push(Routes.adminPlayers),
                 ),
                 AdminActionButton(
+                  label: 'Wallet Requests',
+                  icon: Icons.account_balance_wallet_outlined,
+                  color: AppColors.secondary,
+                  onTap: () => context.push(Routes.adminWalletRequests),
+                ),
+                AdminActionButton(
                   label: openReports > 0 ? 'Reports ($openReports open)' : 'Reports',
                   icon: Icons.flag_outlined,
                   color: _kRed,

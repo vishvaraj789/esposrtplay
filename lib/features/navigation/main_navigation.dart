@@ -7,6 +7,7 @@ import '../home/presentation/home_screen.dart';
 import '../profile/presentation/profile_screen.dart';
 import '../teams/presentation/teams_screen.dart';
 import '../tournaments/presentation/tournaments_screen.dart';
+import '../wallet/presentation/wallet_screen.dart';
 
 /// Bottom-nav scaffold for the four main tabs.
 ///
@@ -58,7 +59,19 @@ class _MainNavigationState extends State<MainNavigation> {
     }
   }
 
-  void _onTap(int i) {
+  // Bar positions: 0 Home, 1 Teams, 2 Tournaments, 3 Wallet, 4 Profile.
+  // Wallet is a button that opens the Wallet screen, not a routed tab, so the
+  // router and the four tab indexes stay exactly as they were.
+  static const _walletSlot = 3;
+  int _slotFor(int tab) => tab >= _walletSlot ? tab + 1 : tab;
+  int _tabFor(int slot) => slot > _walletSlot ? slot - 1 : slot;
+
+  void _onTap(int slot) {
+    if (slot == _walletSlot) {
+      Navigator.push(context, MaterialPageRoute(builder: (_) => const WalletScreen()));
+      return;
+    }
+    final i = _tabFor(slot);
     if (i == widget.index) return; // already showing
     context.go(_routes[i]);
   }
@@ -77,7 +90,7 @@ class _MainNavigationState extends State<MainNavigation> {
           children: [for (var i = 0; i < _routes.length; i++) _tab(i)],
         ),
         bottomNavigationBar: BottomNavigationBar(
-          currentIndex: widget.index,
+          currentIndex: _slotFor(widget.index),
           onTap: _onTap,
           type: BottomNavigationBarType.fixed,
           selectedItemColor: AppColors.primary,
@@ -97,6 +110,11 @@ class _MainNavigationState extends State<MainNavigation> {
               icon: Icon(Icons.emoji_events_outlined),
               activeIcon: Icon(Icons.emoji_events),
               label: 'Tournaments',
+            ),
+            BottomNavigationBarItem(
+              icon: Icon(Icons.account_balance_wallet_outlined),
+              activeIcon: Icon(Icons.account_balance_wallet),
+              label: 'Wallet',
             ),
             BottomNavigationBarItem(
               icon: Icon(Icons.person_outline),

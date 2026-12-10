@@ -5,7 +5,6 @@ import 'package:go_router/go_router.dart';
 import '../../../routes/route_names.dart';
 import '../../auth/provider/auth_provider.dart';
 import '../../profile/provider/profile_provider.dart';
-import '../model/registration_models.dart';
 import '../model/tournament_model.dart';
 import '../provider/tournament_provider.dart';
 import 'tournament_list_card.dart';
@@ -164,7 +163,7 @@ class _RegistrationSheetState extends ConsumerState<RegistrationSheet> {
                       child: CircularProgressIndicator(strokeWidth: 2.2, color: Colors.white),
                     )
                         : Text(
-                      'Join for free',
+                      t.entryFee > 0 ? 'Join · ₹${t.entryFee.toStringAsFixed(0)}' : 'Join for free',
                       style: TextStyle(
                         color: ready ? Colors.white : _kTextSecondary,
                         fontWeight: FontWeight.w700,

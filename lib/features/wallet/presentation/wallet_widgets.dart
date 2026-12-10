@@ -60,6 +60,8 @@ String transactionLabel(TransactionType type) {
       return 'Tournament Entry Fee';
     case TransactionType.prizePayout:
       return 'Prize Winnings';
+    case TransactionType.refund:
+      return 'Entry Fee Refund';
   }
 }
 
@@ -73,6 +75,8 @@ IconData transactionIcon(TransactionType type) {
       return Icons.sports_esports_outlined;
     case TransactionType.prizePayout:
       return Icons.emoji_events_outlined;
+    case TransactionType.refund:
+      return Icons.replay_rounded;
   }
 }
 
