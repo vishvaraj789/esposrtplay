@@ -1,36 +1,36 @@
 import 'package:flutter/material.dart';
 
 import '../../../core/theme/app_colors.dart';
-import '../models/registration_audit_model.dart';
+import '../models/registration_admin_model.dart';
 
 class RegistrationCard extends StatelessWidget {
-  final AdminRegistrationView registration;
+  final AdminRegistration registration;
   final VoidCallback? onTap;
 
   const RegistrationCard({super.key, required this.registration, this.onTap});
 
   Color get _statusColor {
     switch (registration.status) {
-      case 'approved':
+      case RegistrationStatus.approved:
         return AppColors.green;
-      case 'rejected':
+      case RegistrationStatus.rejected:
         return AppColors.danger;
-      case 'cancelled':
+      case RegistrationStatus.cancelled:
         return AppColors.textSecondary;
-      default: // pending
+      case RegistrationStatus.pending:
         return AppColors.gold;
     }
   }
 
   Color get _paymentColor {
     switch (registration.paymentStatus) {
-      case 'paid':
+      case PaymentStatus.paid:
         return AppColors.green;
-      case 'waived':
+      case PaymentStatus.waived:
+        return AppColors.textSecondary;
+      case PaymentStatus.refunded:
         return AppColors.blue;
-      case 'refunded':
-        return AppColors.purple;
-      default: // unpaid
+      case PaymentStatus.unpaid:
         return AppColors.gold;
     }
   }
@@ -42,7 +42,7 @@ class RegistrationCard extends StatelessWidget {
   }
 
   String get _date {
-    final DateTime? d = registration.registeredAt; // works if the model field is nullable or not
+    final d = registration.registeredAt;
     return d == null ? '-' : '${d.day}/${d.month}/${d.year}';
   }
 
@@ -69,7 +69,7 @@ class RegistrationCard extends StatelessWidget {
         border: Border.all(color: AppColors.hairline),
       ),
       child: Material(
-        color: AppColors.card, // above the card colour, so the ripple shows
+        color: AppColors.card,
         borderRadius: BorderRadius.circular(14),
         clipBehavior: Clip.antiAlias,
         child: InkWell(
@@ -86,11 +86,15 @@ class RegistrationCard extends StatelessWidget {
                         registration.teamName,
                         maxLines: 1,
                         overflow: TextOverflow.ellipsis,
-                        style: const TextStyle(color: Colors.white, fontWeight: FontWeight.w700, fontSize: 14),
+                        style: const TextStyle(
+                          color: Colors.white,
+                          fontWeight: FontWeight.w700,
+                          fontSize: 14,
+                        ),
                       ),
                     ),
                     const SizedBox(width: 8),
-                    _badge(registration.status, _statusColor),
+                    _badge(registration.status.name, _statusColor),
                   ],
                 ),
                 const SizedBox(height: 4),
@@ -98,21 +102,28 @@ class RegistrationCard extends StatelessWidget {
                   registration.tournamentName,
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
-                  style: TextStyle(color: AppColors.textSecondary, fontSize: 12.5),
+                  style: const TextStyle(color: AppColors.textSecondary, fontSize: 12.5),
                 ),
                 const SizedBox(height: 8),
                 Row(
                   mainAxisAlignment: MainAxisAlignment.spaceBetween,
                   children: [
-                    Text(_date, style: TextStyle(color: AppColors.textSecondary, fontSize: 11)),
+                    Text(
+                      _date,
+                      style: const TextStyle(color: AppColors.textSecondary, fontSize: 11),
+                    ),
                     Row(
                       children: [
                         Text(
                           _fee,
-                          style: const TextStyle(color: Colors.white, fontSize: 11.5, fontWeight: FontWeight.w600),
+                          style: const TextStyle(
+                            color: Colors.white,
+                            fontSize: 11.5,
+                            fontWeight: FontWeight.w600,
+                          ),
                         ),
                         const SizedBox(width: 6),
-                        _badge(registration.paymentStatus, _paymentColor, fontSize: 9),
+                        _badge(registration.paymentStatus.name, _paymentColor, fontSize: 9),
                       ],
                     ),
                   ],

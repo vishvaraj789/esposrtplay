@@ -415,7 +415,7 @@ class MatchAdminRepository {
       if (active && roomId.isNotEmpty && password.isNotEmpty) {
         final model = ManagedMatch.fromFirestore(doc.id, d);
         // Live matches already showed the room to players, so keep it published.
-        final publish = status == MatchStatus.live;
+        final publish = status == MatchStatus.live.name;
         batch.set(_privateRoom(doc.id), {
           'roomId': roomId,
           'roomPassword': password,

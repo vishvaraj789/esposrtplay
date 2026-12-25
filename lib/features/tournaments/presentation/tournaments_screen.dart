@@ -62,6 +62,7 @@ class _TournamentsScreenState extends ConsumerState<TournamentsScreen> {
   List<Tournament> _apply(List<Tournament> source, Set<String> registeredIds) {
     final mode = _filters[_filter].$2;
     final list = source.where((t) {
+      if (t.isExpired) return false;
       if (mode != null && t.mode != mode) return false;
       if (!_matchesSearch(t)) return false;
       // Upcoming tab: hide tournaments whose registration has closed, unless

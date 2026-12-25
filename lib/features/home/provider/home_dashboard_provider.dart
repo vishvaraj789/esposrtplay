@@ -135,7 +135,7 @@ final recommendedTournamentsProvider = Provider<List<RecommendedTournament>>((re
 
   final scored = <({RecommendedTournament item, int score})>[];
   for (final t in upcoming) {
-    if (!t.isPublished || !t.isRegistrationOpen || t.isFull || joinedIds.contains(t.id)) continue;
+    if (t.isExpired || !t.isPublished || !t.isRegistrationOpen || t.isFull || joinedIds.contains(t.id)) continue;
 
     var score = 0;
     var reason = 'Open for registration';

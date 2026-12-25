@@ -372,7 +372,7 @@ class _RegisterBar extends ConsumerWidget {
             ),
             child: TextButton.icon(
               onPressed: onTap,
-              icon: icon == null ? const SizedBox.shrink() : Icon(icon, color: enabled ? Colors.white : _kTextSecondary, size: 20),
+              icon: Icon(icon, color: enabled ? Colors.white : _kTextSecondary, size: 20),
               label: Text(
                 label,
                 style: TextStyle(

@@ -178,6 +178,12 @@ class AdminDashboardScreen extends ConsumerWidget {
                   onTap: () => context.push(Routes.adminAnnouncements),
                 ),
                 AdminActionButton(
+                  label: 'Global Chat',
+                  icon: Icons.forum_outlined,
+                  color: _kBlue,
+                  onTap: () => context.push(Routes.adminGlobalChat),
+                ),
+                AdminActionButton(
                   label: 'Manage Players',
                   icon: Icons.people_outline,
                   color: AppColors.secondary,

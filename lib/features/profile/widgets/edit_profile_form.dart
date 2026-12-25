@@ -1,4 +1,5 @@
 import '../../../core/utils/free_fire_uid.dart';
+import '../../../core/utils/mobile_number.dart';
 import 'package:flutter/material.dart';
 
 import '../../../core/widgets/app_textfield.dart';
@@ -11,6 +12,7 @@ class EditProfileForm extends StatefulWidget {
   required String fullName,
   required String nickname,
   required String freeFireUid,
+  required String phone,
   String? inGameRole,
   }) onSubmit;
   final bool isSaving;
@@ -31,6 +33,7 @@ class _EditProfileFormState extends State<EditProfileForm> {
   late final TextEditingController _fullNameController;
   late final TextEditingController _nicknameController;
   late final TextEditingController _uidController;
+  late final TextEditingController _phoneController;
   String? _inGameRole;
 
   final _roles = const ['Rusher', 'Secondary Rusher', 'Support', 'Nader/IGL'];
@@ -41,6 +44,7 @@ class _EditProfileFormState extends State<EditProfileForm> {
     _fullNameController = TextEditingController(text: widget.profile.fullName);
     _nicknameController = TextEditingController(text: widget.profile.nickname);
     _uidController = TextEditingController(text: widget.profile.freeFireUid);
+    _phoneController = TextEditingController(text: localMobileNumber(widget.profile.phone));
     _inGameRole = widget.profile.inGameRole;
   }
 
@@ -49,6 +53,7 @@ class _EditProfileFormState extends State<EditProfileForm> {
     _fullNameController.dispose();
     _nicknameController.dispose();
     _uidController.dispose();
+    _phoneController.dispose();
     super.dispose();
   }
 
@@ -58,6 +63,7 @@ class _EditProfileFormState extends State<EditProfileForm> {
       fullName: _fullNameController.text.trim(),
       nickname: _nicknameController.text.trim(),
       freeFireUid: _uidController.text.trim(),
+      phone: '+91${_phoneController.text.trim()}',
       inGameRole: _inGameRole,
     );
   }
@@ -89,6 +95,15 @@ class _EditProfileFormState extends State<EditProfileForm> {
             (v == null || v
                 .trim()
                 .isEmpty) ? 'Nickname is required' : null,
+          ),
+          const SizedBox(height: 16),
+          AppTextField(
+            controller: _phoneController,
+            label: 'Mobile Number (+91)',
+            hint: '10-digit number',
+            icon: Icons.phone,
+            keyboardType: TextInputType.phone,
+            validator: validateMobileNumber,
           ),
           const SizedBox(height: 16),
           AppTextField(

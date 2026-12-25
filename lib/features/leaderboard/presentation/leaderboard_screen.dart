@@ -48,7 +48,7 @@ class _LeaderboardScreenState extends ConsumerState<LeaderboardScreen> {
           final selected = tournaments.firstWhere((t) => t.id == effectiveId, orElse: () => tournaments.first);
           if (selectedId == null) {
             WidgetsBinding.instance.addPostFrameCallback((_) {
-              ref.read(selectedLeaderboardTournamentProvider.notifier).state = effectiveId;
+              ref.read(selectedLeaderboardTournamentProvider.notifier).select(effectiveId);
             });
           }
           final isSolo = selected.mode == TournamentMode.solo;
@@ -69,7 +69,7 @@ class _LeaderboardScreenState extends ConsumerState<LeaderboardScreen> {
                   items: tournaments
                       .map((t) => DropdownMenuItem(value: t.id, child: Text(t.name, overflow: TextOverflow.ellipsis)))
                       .toList(),
-                  onChanged: (id) => ref.read(selectedLeaderboardTournamentProvider.notifier).state = id,
+                  onChanged: (id) => ref.read(selectedLeaderboardTournamentProvider.notifier).select(id),
                 ),
               ),
               _StatusRow(tournament: selected),

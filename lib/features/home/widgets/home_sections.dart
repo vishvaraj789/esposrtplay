@@ -39,7 +39,7 @@ class _Header extends StatelessWidget {
               gradient: const LinearGradient(
                 begin: Alignment.topCenter,
                 end: Alignment.bottomCenter,
-                colors: [AppColors.orange, AppColors.pink],
+                colors: [Color(0xFF9B2CFF), Color(0xFF6D1FD1)],
               ),
               borderRadius: BorderRadius.circular(2),
             ),

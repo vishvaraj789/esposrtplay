@@ -43,6 +43,7 @@ class EditProfileScreen extends ConsumerWidget {
                 required String fullName,
                 required String nickname,
                 required String freeFireUid,
+                required String phone,
                 String? inGameRole,
               }) {
                 ref.read(editProfileControllerProvider.notifier).save(
@@ -50,6 +51,7 @@ class EditProfileScreen extends ConsumerWidget {
                   fullName: fullName,
                   nickname: nickname,
                   freeFireUid: freeFireUid,
+                  phone: phone,
                   inGameRole: inGameRole,
                 );
               },

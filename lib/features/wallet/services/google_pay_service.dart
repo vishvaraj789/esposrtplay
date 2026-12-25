@@ -103,7 +103,6 @@ class GooglePayService {
 
   /// Builds the `upi://pay` link. Spaces become %20 (not '+'), which UPI apps
   /// read correctly; '@' stays readable in the payee address.
-  @visibleForTesting
   static String buildUpiUri({
     required String upiId,
     required int amountRupees,

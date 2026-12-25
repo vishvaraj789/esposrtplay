@@ -157,6 +157,18 @@ class _TeamView extends ConsumerWidget {
         ),
         const SizedBox(height: 10),
         if (isCaptain)
+          OutlinedButton.icon(
+            onPressed: () => context.push(Routes.findPlayers),
+            icon: const Icon(Icons.person_search),
+            label: const Text('Find Players'),
+          ),
+        if (isCaptain)
+          OutlinedButton.icon(
+            onPressed: () => context.push(Routes.joinRequests),
+            icon: const Icon(Icons.how_to_reg),
+            label: const Text('Join Requests'),
+          ),
+        if (isCaptain)
           const Padding(
             padding: EdgeInsets.symmetric(vertical: 6),
             child: Text(
@@ -253,6 +265,23 @@ class _EmptyState extends StatelessWidget {
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           const _Header(),
+          const SizedBox(height: 12),
+          SizedBox(
+            width: double.infinity,
+            child: OutlinedButton.icon(
+              onPressed: () => context.push(Routes.teamInvites),
+              icon: const Icon(Icons.mail_outline),
+              label: const Text('Team Requests'),
+            ),
+          ),
+          SizedBox(
+            width: double.infinity,
+            child: OutlinedButton.icon(
+              onPressed: () => context.push(Routes.findTeams),
+              icon: const Icon(Icons.search),
+              label: const Text('Find Teams'),
+            ),
+          ),
           const Spacer(),
           Center(
             child: Column(

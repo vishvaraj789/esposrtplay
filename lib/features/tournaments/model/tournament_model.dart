@@ -113,6 +113,16 @@ class Tournament {
 
   bool get isFull => currentParticipants >= maxParticipants;
 
+  /// Out of date, so players no longer see it in Events or on Home. An
+  /// upcoming tournament expires once its start time passes; a live one 24
+  /// hours after it, in case it was never marked completed. Nothing is deleted.
+  bool get isExpired {
+    final age = DateTime.now().difference(startTime);
+    if (status == TournamentStatus.upcoming) return age > Duration.zero;
+    if (status == TournamentStatus.live) return age > const Duration(hours: 24);
+    return false;
+  }
+
   /// Last moment a player may cancel: when registration closes, or one hour
   /// before the start if no closing time was set. Mirrors the server rule in
   /// functions/index.js (cancelDeadlineMs).

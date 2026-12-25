@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 
 const _kCard = Color(0xFF171821);
 const _kHairline = Color(0xFF2A2C38);
@@ -7,7 +8,10 @@ const _kTextSecondary = Color(0xFF9CA0AF);
 class MessageInput extends StatefulWidget {
   final void Function(String text) onSend;
 
-  const MessageInput({super.key, required this.onSend});
+  /// Longest message that can be typed. Null means no limit.
+  final int? maxLength;
+
+  const MessageInput({super.key, required this.onSend, this.maxLength});
 
   @override
   State<MessageInput> createState() => _MessageInputState();
@@ -39,6 +43,9 @@ class _MessageInputState extends State<MessageInput> {
             Expanded(
               child: TextField(
                 controller: _controller,
+                inputFormatters: [
+                  if (widget.maxLength != null) LengthLimitingTextInputFormatter(widget.maxLength),
+                ],
                 style: const TextStyle(color: Colors.white),
                 textCapitalization: TextCapitalization.sentences,
                 minLines: 1,

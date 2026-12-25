@@ -23,7 +23,7 @@ final liveAndUpcomingTournamentsProvider = Provider<AsyncValue<List<Tournament>>
   if (live.hasError) return AsyncError(live.error!, live.stackTrace!);
   if (upcoming.hasError) return AsyncError(upcoming.error!, upcoming.stackTrace!);
 
-  return AsyncData([...?live.value, ...?upcoming.value].take(10).toList());
+  return AsyncData([...?live.value, ...?upcoming.value].where((t) => !t.isExpired).take(10).toList());
 });
 
 final tournamentDetailProvider = StreamProvider.family<Tournament?, String>((ref, id) {

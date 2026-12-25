@@ -22,6 +22,14 @@
           }
         },
         {
+          "client_id": "340849569885-93eoi0e98v6h1fqlar0opjlun2bngnms.apps.googleusercontent.com",
+          "client_type": 1,
+          "android_info": {
+            "package_name": "com.example.eposrtplay",
+            "certificate_hash": "084232f08fa2e2227f4fdeb3189af2919a366155"
+          }
+        },
+        {
           "client_id": "340849569885-g5b473tmn858dj78ig7mun19fs7sei4d.apps.googleusercontent.com",
           "client_type": 3
         }

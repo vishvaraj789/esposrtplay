@@ -1,7 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
-import '../../../core/theme/app_colors.dart';
 import '../../auth/provider/auth_provider.dart';
 import '../../wallet/presentation/add_money_sheet.dart';
 import '../../wallet/presentation/wallet_screen.dart';
@@ -31,14 +30,14 @@ class HomeWalletCard extends ConsumerWidget {
           gradient: const LinearGradient(
             begin: Alignment.topLeft,
             end: Alignment.bottomRight,
-            colors: [AppColors.orange, AppColors.pink],
+            colors: [Color(0xFF8E24F0), Color(0xFF4A148C)],
           ),
           borderRadius: BorderRadius.circular(radius),
           boxShadow: [
             BoxShadow(
-              color: AppColors.pink.withValues(alpha: 0.38),
-              blurRadius: 28,
-              offset: const Offset(0, 12),
+              color: Colors.black.withValues(alpha: 0.35),
+              blurRadius: 18,
+              offset: const Offset(0, 8),
             ),
           ],
         ),
@@ -113,9 +112,9 @@ class HomeWalletCard extends ConsumerWidget {
                         const SizedBox(width: 12),
                         ElevatedButton.icon(
                           onPressed: () => showAddMoneySheet(context),
-                          icon: const Icon(Icons.add_rounded, size: 18, color: AppColors.pink),
+                          icon: const Icon(Icons.add_rounded, size: 18, color: Color(0xFF6D1FD1)),
                           label: const Text('Add money',
-                              style: TextStyle(color: AppColors.pink, fontWeight: FontWeight.w800, fontSize: 13)),
+                              style: TextStyle(color: Color(0xFF6D1FD1), fontWeight: FontWeight.w800, fontSize: 13)),
                           style: ElevatedButton.styleFrom(
                             backgroundColor: Colors.white,
                             elevation: 6,

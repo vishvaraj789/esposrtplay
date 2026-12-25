@@ -1,15 +1,12 @@
 import 'package:cloud_firestore/cloud_firestore.dart';
-import 'package:cloud_functions/cloud_functions.dart';
+import 'package:firebase_auth/firebase_auth.dart';
 
 import '../model/tournament_model.dart';
 
 class TournamentRepository {
   final FirebaseFirestore _firestore;
-  final FirebaseFunctions _functions;
 
-  TournamentRepository({FirebaseFirestore? firestore, FirebaseFunctions? functions})
-      : _firestore = firestore ?? FirebaseFirestore.instance,
-        _functions = functions ?? FirebaseFunctions.instanceFor(region: 'asia-south1');
+  TournamentRepository({FirebaseFirestore? firestore}) : _firestore = firestore ?? FirebaseFirestore.instance;
 
   CollectionReference<Map<String, dynamic>> get _tournaments => _firestore.collection('tournaments');
   CollectionReference<Map<String, dynamic>> get _matches => _firestore.collection('matches');
@@ -58,67 +55,177 @@ class TournamentRepository {
         .map((snap) => snap.docs.map((d) => TeamRegistration.fromFirestore(d.id, d.data())).toList());
   }
 
-  // --- Registration (Cloud Functions) ---
-  // The functions read every player's profile (the app can only read its own),
-  // take the entry fee from the wallet, and write the roster. The app is not
-  // allowed to do any of that itself.
+  // --- Registration ---
+  // Written directly by the app (no Cloud Functions on the free plan). The
+  // Firestore rules re-check captain, team size, dates, fee and free slots.
 
-  Future<dynamic> _call(String name, Map<String, dynamic> data, String fallback) async {
-    try {
-      final res = await _functions.httpsCallable(name).call(data);
-      return res.data;
-    } on FirebaseFunctionsException catch (e) {
-      if (e.code == 'unavailable' || e.code == 'deadline-exceeded') {
-        throw Exception('Network problem. Check your connection and try again.');
-      }
-      final msg = (e.message ?? '').trim();
-      throw Exception(msg.isNotEmpty && e.code != 'internal' && e.code != 'unknown' ? msg : fallback);
+  String get _uid {
+    final uid = FirebaseAuth.instance.currentUser?.uid;
+    if (uid == null) throw Exception('Please sign in again.');
+    return uid;
+  }
+
+  /// Everything needed to decide whether [_uid] may register this entry.
+  Future<_Entry> _evaluate(String tournamentId, String? teamId) async {
+    final uid = _uid;
+    final tRef = _tournaments.doc(tournamentId);
+    final tData = (await tRef.get()).data();
+    if (tData == null) throw Exception('This tournament no longer exists.');
+
+    final t = Tournament.fromFirestore(tournamentId, tData);
+    final solo = t.mode == TournamentMode.solo;
+    final required = requiredPlayersFor(t.mode);
+    final issues = <String>[];
+
+    if (!t.isPublished || t.status != TournamentStatus.upcoming || t.isExpired || !t.isRegistrationOpen) {
+      issues.add('Registration is not open.');
     }
+    if (t.isFull) issues.add('This tournament is full.');
+
+    final profile = (await _firestore.collection('users').doc(uid).get()).data() ?? {};
+    final nickname = (profile['nickname'] ?? '').toString().trim();
+    final freeFireUid = (profile['freeFireUid'] ?? '').toString().trim();
+    if (freeFireUid.isEmpty) issues.add('Add your Free Fire UID in your profile.');
+
+    final fee = (tData['entryFee'] as num?) ?? 0;
+    if (fee > ((profile['walletBalance'] as num?) ?? 0)) {
+      issues.add('Your wallet balance is too low for the entry fee.');
+    }
+
+    Map<String, dynamic>? team;
+    var memberUids = [uid];
+    if (!solo) {
+      if (teamId != null) team = (await _teams.doc(teamId).get()).data();
+      if (team == null) {
+        issues.add('Choose a team.');
+      } else {
+        memberUids = List<String>.from(team['memberUids'] ?? []);
+        if (team['captainUid'] != uid) issues.add('Only the team captain can register.');
+        if (memberUids.length != required) {
+          issues.add('Your team needs exactly $required players (it has ${memberUids.length}).');
+        }
+      }
+    }
+
+    final regId = solo ? uid : (teamId ?? uid);
+    final registrations = await tRef.collection('registrations').get();
+    final alreadyIn = registrations.docs.any((d) {
+      final status = d.data()['status'] ?? 'approved';
+      if (status == 'cancelled') return false;
+      final players = List<String>.from(d.data()['memberUids'] ?? []);
+      return d.id == regId || players.any(memberUids.contains);
+    });
+    if (alreadyIn) issues.add('You or a teammate are already registered.');
+
+    final roster = <RosterMember>[];
+    for (final member in memberUids) {
+      if (member == uid) {
+        final fullName = (profile['fullName'] ?? '').toString();
+        roster.add(RosterMember(
+          uid: uid,
+          name: fullName.isEmpty ? nickname : fullName,
+          nickname: nickname,
+          freeFireUid: freeFireUid,
+        ));
+      } else {
+        // Players can't read each other's profiles; the admin can.
+        final data = (await _teams.doc(teamId).collection('members').doc(member).get()).data();
+        final name = (data?['name'] ?? 'Player').toString();
+        roster.add(RosterMember(uid: member, name: name, nickname: name, freeFireUid: ''));
+      }
+    }
+
+    return _Entry(
+      regId: regId,
+      solo: solo,
+      requiredPlayers: required,
+      issues: issues,
+      fee: fee,
+      teamName: solo ? (nickname.isEmpty ? 'Player' : nickname) : (team?['name'] ?? 'Team').toString(),
+      logoUrl: team?['logoUrl'] as String?,
+      memberUids: memberUids,
+      roster: roster,
+    );
   }
 
-  /// Dry run: what would stop this entry from registering (including a
-  /// wallet balance that is too low for the entry fee).
   Future<RegistrationCheck> checkEligibility({required String tournamentId, String? teamId}) async {
-    final data = Map<String, dynamic>.from((await _call(
-      'joinTournament',
-      {'tournamentId': tournamentId, if (teamId != null) 'teamId': teamId, 'dryRun': true},
-      'Could not check eligibility. Check your connection and try again.',
-    )) as Map);
+    final entry = await _evaluate(tournamentId, teamId);
     return RegistrationCheck(
-      eligible: data['eligible'] == true,
-      issues: List<String>.from((data['issues'] as List?) ?? const []),
-      requiredPlayers: (data['requiredPlayers'] as num?)?.toInt() ?? 1,
+      eligible: entry.issues.isEmpty,
+      issues: entry.issues,
+      requiredPlayers: entry.requiredPlayers,
     );
   }
 
-  /// Registers and charges the entry fee. Returns the registration id (the
-  /// team id, or the uid in Solo).
+  /// Registers the entry and returns its id (the team id, or the uid in Solo).
+  /// A paid entry stays "pending" until the admin approves it; the app cannot
+  /// take money from the wallet itself.
   Future<String> joinTournament({required String tournamentId, String? teamId}) async {
-    final data = Map<String, dynamic>.from((await _call(
-      'joinTournament',
-      {'tournamentId': tournamentId, if (teamId != null) 'teamId': teamId},
-      'Could not register. Please try again.',
-    )) as Map);
-    return (data['registrationId'] ?? '').toString();
+    final entry = await _evaluate(tournamentId, teamId);
+    if (entry.issues.isNotEmpty) throw Exception(entry.issues.join(' '));
+
+    final tRef = _tournaments.doc(tournamentId);
+    final regRef = tRef.collection('registrations').doc(entry.regId);
+    final batch = _firestore.batch()
+      ..set(regRef, {
+        'teamId': entry.regId,
+        'teamName': entry.teamName,
+        'logoUrl': entry.logoUrl,
+        'type': entry.solo ? 'solo' : 'team',
+        'captainUid': _uid,
+        'memberUids': entry.memberUids,
+        'status': entry.fee > 0 ? 'pending' : 'approved',
+        'paymentStatus': 'unpaid',
+        'entryFee': entry.fee,
+        'checkedIn': false,
+        'registeredAt': FieldValue.serverTimestamp(),
+      })
+      ..set(regRef.collection('private').doc('roster'), {
+        'members': entry.roster.map((m) => m.toMap()).toList(),
+      })
+      ..update(tRef, {'currentParticipants': FieldValue.increment(1)});
+    await batch.commit();
+    return entry.regId;
   }
 
-  /// Cancels while the window allows. Frees the slot and refunds the fee.
+  /// Cancels the entry and frees the slot.
   Future<void> cancelRegistration({required String tournamentId, required String registrationId}) async {
-    await _call(
-      'cancelRegistration',
-      {'tournamentId': tournamentId, 'registrationId': registrationId},
-      'Could not cancel the registration.',
-    );
+    final tRef = _tournaments.doc(tournamentId);
+    final batch = _firestore.batch()
+      ..update(tRef.collection('registrations').doc(registrationId), {
+        'status': 'cancelled',
+        'statusReason': 'Cancelled by the player.',
+        'cancelledAt': FieldValue.serverTimestamp(),
+      })
+      ..update(tRef, {'currentParticipants': FieldValue.increment(-1)});
+    await batch.commit();
   }
 
-  /// Re-reads every player's profile into the roster (picks up UIDs that were
-  /// added after registering).
+  /// Refreshes the roster with the latest team names and your own profile.
   Future<void> refreshRoster({required String tournamentId, required String registrationId}) async {
-    await _call(
-      'refreshRoster',
-      {'tournamentId': tournamentId, 'registrationId': registrationId},
-      'Could not refresh the players.',
-    );
+    final regRef = _tournaments.doc(tournamentId).collection('registrations').doc(registrationId);
+    final uids = List<String>.from((await regRef.get()).data()?['memberUids'] ?? []);
+    final me = (await _firestore.collection('users').doc(_uid).get()).data() ?? {};
+    final rosterRef = regRef.collection('private').doc('roster');
+    final old = ((await rosterRef.get()).data()?['members'] as List?) ?? const [];
+    final known = {
+      for (final m in old) (m as Map)['uid']: RosterMember.fromMap(Map<String, dynamic>.from(m)),
+    };
+
+    final members = uids.map((uid) {
+      if (uid != _uid) {
+        return known[uid] ?? RosterMember(uid: uid, name: 'Player', nickname: 'Player', freeFireUid: '');
+      }
+      final nickname = (me['nickname'] ?? '').toString();
+      return RosterMember(
+        uid: uid,
+        name: (me['fullName'] ?? nickname).toString(),
+        nickname: nickname,
+        freeFireUid: (me['freeFireUid'] ?? '').toString(),
+      );
+    }).map((m) => m.toMap()).toList();
+
+    await rosterRef.set({'members': members});
   }
 
   Stream<TeamRegistration?> watchRegistration(String tournamentId, String registrationId) {
@@ -183,4 +290,29 @@ class TournamentRepository {
       return entries;
     });
   }
+}
+
+/// One entry being checked for registration.
+class _Entry {
+  final String regId;
+  final bool solo;
+  final int requiredPlayers;
+  final List<String> issues;
+  final num fee;
+  final String teamName;
+  final String? logoUrl;
+  final List<String> memberUids;
+  final List<RosterMember> roster;
+
+  const _Entry({
+    required this.regId,
+    required this.solo,
+    required this.requiredPlayers,
+    required this.issues,
+    required this.fee,
+    required this.teamName,
+    required this.logoUrl,
+    required this.memberUids,
+    required this.roster,
+  });
 }

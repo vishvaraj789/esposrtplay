@@ -23,6 +23,7 @@ class UserService {
     required String email,
     required String freeFireUid,
     required String nickname,
+    required String phone,
     String? role,
     String? inGameRole,
   }) async {
@@ -43,6 +44,7 @@ class UserService {
         'email': email,
         'freeFireUid': freeFireUid,
         'nickname': nickname,
+        'phone': phone,
         'role': role,
         'inGameRole': inGameRole,
         'walletBalance': 0, // legacy field: remove together with the Firestore rule that may still check it

@@ -12,6 +12,7 @@ class UserProfile {
   final String email;
   final String freeFireUid;
   final String nickname;
+  final String? phone;
   final String? role;
   final String? inGameRole;
   final String? photoUrl;
@@ -25,6 +26,7 @@ class UserProfile {
     required this.email,
     required this.freeFireUid,
     required this.nickname,
+    this.phone,
     this.role,
     this.inGameRole,
     this.photoUrl,
@@ -42,6 +44,7 @@ class UserProfile {
       email: data['email'] ?? '',
       freeFireUid: data['freeFireUid'] ?? '',
       nickname: data['nickname'] ?? '',
+      phone: data['phone'],
       role: data['role'],
       inGameRole: data['inGameRole'],
       photoUrl: data['photoUrl'],
@@ -127,6 +130,7 @@ class EditProfileController extends Notifier<EditProfileState> {
     required String fullName,
     required String nickname,
     required String freeFireUid,
+    required String phone,
     String? inGameRole,
     String? photoUrl,
   }) async {
@@ -136,6 +140,7 @@ class EditProfileController extends Notifier<EditProfileState> {
         'fullName': fullName,
         'nickname': nickname,
         'freeFireUid': freeFireUid,
+        'phone': phone,
         'inGameRole': inGameRole,
         if (photoUrl != null) 'photoUrl': photoUrl,
       });

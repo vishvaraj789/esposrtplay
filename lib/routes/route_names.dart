@@ -14,7 +14,8 @@ class Routes {
   static const profile = '/profile';
 
   /// Paths that are bottom-nav tabs. Navigate to these with go(), never push().
-  static const tabRoutes = {home, teams, tournaments, profile};
+  static const wallet = '/wallet';
+  static const tabRoutes = {home, teams, tournaments, wallet, profile};
 
   static const leaderboard = '/leaderboard';
 
@@ -22,6 +23,12 @@ class Routes {
 
   static const chat = '/chat';
   static const teamChat = '/team-chat';
+  static const findPlayers = '/find-players';
+  static const teamInvites = '/team-invites';
+  static const findTeams = '/find-teams';
+  static const joinRequests = '/join-requests';
+  static const globalChat = '/global-chat';
+  static const adminGlobalChat = '/admin/global-chat';
 
   static const adminDashboard = '/admin';
 

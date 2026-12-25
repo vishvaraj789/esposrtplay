@@ -3,7 +3,6 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
-import '../../../core/theme/app_colors.dart';
 import '../../../routes/route_names.dart';
 import '../../auth/provider/auth_provider.dart';
 
@@ -46,25 +45,26 @@ class _SplashScreenState extends ConsumerState<SplashScreen> {
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      backgroundColor: AppColors.backgroundDark,
-      body: Center(
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            Icon(Icons.sports_esports, size: 72, color: AppColors.secondary),
-            const SizedBox(height: 16),
-            const Text(
-              'EsportPlay',
-              style: TextStyle(
-                color: AppColors.white,
-                fontSize: 28,
-                fontWeight: FontWeight.bold,
-              ),
+      // Same colour as the native launch screen, so there is no flash.
+      backgroundColor: const Color(0xFF0D0B12),
+      body: Stack(
+        children: [
+          Center(
+            child: Image.asset(
+              'assets/images/esportplay_logo.png',
+              width: 220,
+              semanticLabel: 'EsportPlay',
             ),
-            const SizedBox(height: 32),
-            const CircularProgressIndicator(color: AppColors.secondary),
-          ],
-        ),
+          ),
+          const Align(
+            alignment: Alignment(0, 0.72),
+            child: SizedBox(
+              width: 28,
+              height: 28,
+              child: CircularProgressIndicator(strokeWidth: 3, color: Color(0xFF9B2CFF)),
+            ),
+          ),
+        ],
       ),
     );
   }

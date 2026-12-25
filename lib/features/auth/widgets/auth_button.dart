@@ -1,4 +1,4 @@
-import 'package:flutter/material.dart';
+  import 'package:flutter/material.dart';
 
 /// Primary CTA button used across auth screens (Login, Register, Reset,
 /// Verify OTP). Matches the pink/red accent used in login_screen.dart.

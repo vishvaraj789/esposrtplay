@@ -41,6 +41,7 @@ import '../features/notifications/presentation/notifications_screen.dart';
 
 import '../features/chat/presentation/chat_screen.dart';
 import '../features/chat/presentation/team_chat_screen.dart';
+import '../features/chat/presentation/global_chat_screen.dart';
 
 import '../features/admin/presentation/admin_dashboard_screen.dart';
 import '../features/admin/presentation/admin_tournaments_screen.dart';
@@ -61,6 +62,10 @@ import '../features/matches/presentation/match_result_screen.dart';
 import '../features/tournaments/presentation/tournament_details_screen.dart';
 import '../features/teams/presentation/team_create_screen.dart';
 import '../features/teams/presentation/team_details_screen.dart';
+import '../features/teams/presentation/find_players_screen.dart';
+import '../features/teams/presentation/team_invites_screen.dart';
+import '../features/teams/presentation/find_teams_screen.dart';
+import '../features/teams/presentation/join_requests_screen.dart';
 
 import '../features/tournaments/presentation/create_tournament_screen.dart';
 import '../features/tournaments/presentation/bracket_screen.dart';
@@ -139,7 +144,8 @@ final routerProvider = Provider<GoRouter>((ref) {
       GoRoute(path: Routes.home, pageBuilder: (_, __) => _tabPage(0)),
       GoRoute(path: Routes.teams, pageBuilder: (_, __) => _tabPage(1)),
       GoRoute(path: Routes.tournaments, pageBuilder: (_, __) => _tabPage(2)),
-      GoRoute(path: Routes.profile, pageBuilder: (_, __) => _tabPage(3)),
+      GoRoute(path: Routes.wallet, pageBuilder: (_, __) => _tabPage(3)),
+      GoRoute(path: Routes.profile, pageBuilder: (_, __) => _tabPage(4)),
 
       GoRoute(path: Routes.leaderboard, builder: (_, __) => const LeaderboardScreen()),
 
@@ -155,6 +161,12 @@ final routerProvider = Provider<GoRouter>((ref) {
           );
         },
       ),
+      GoRoute(path: Routes.findPlayers, builder: (_, __) => const FindPlayersScreen()),
+      GoRoute(path: Routes.teamInvites, builder: (_, __) => const TeamInvitesScreen()),
+      GoRoute(path: Routes.findTeams, builder: (_, __) => const FindTeamsScreen()),
+      GoRoute(path: Routes.joinRequests, builder: (_, __) => const JoinRequestsScreen()),
+      GoRoute(path: Routes.globalChat, builder: (_, __) => const GlobalChatScreen()),
+      GoRoute(path: Routes.adminGlobalChat, builder: (_, __) => const GlobalChatScreen()),
       GoRoute(
         path: Routes.teamChat,
         builder: (_, state) {
@@ -404,7 +416,9 @@ Future<String?> _redirectWhenNoUser(String location) async {
   debugPrint('[redirect] user: ${user?.uid}');
 
   if (user == null) {
-    final target = _authRoutes.contains(location) ? null : Routes.login;
+    // Terms and Privacy can be read before signing in.
+    final isLegal = location == Routes.legalTerms || location == Routes.legalPrivacy;
+    final target = isLegal || _authRoutes.contains(location) ? null : Routes.login;
     debugPrint('[redirect] not logged in -> $target');
     return target;
   }

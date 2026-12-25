@@ -1,6 +1,8 @@
 import '../../../core/utils/free_fire_uid.dart';
+import '../../../core/utils/mobile_number.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:go_router/go_router.dart';
 
 import '../../../core/services/user_service.dart';
@@ -25,6 +27,10 @@ class _UserFormState extends State<UserForm> {
   final _fullNameController = TextEditingController();
   final _uidController = TextEditingController();
   final _nicknameController = TextEditingController();
+  // Filled in already for people who signed in with their phone number.
+  final _phoneController = TextEditingController(
+    text: localMobileNumber(FirebaseAuth.instance.currentUser?.phoneNumber),
+  );
 
   String? _selectedInGameRole;
   bool _isLoading = false;
@@ -41,6 +47,7 @@ class _UserFormState extends State<UserForm> {
     _fullNameController.dispose();
     _uidController.dispose();
     _nicknameController.dispose();
+    _phoneController.dispose();
     super.dispose();
   }
 
@@ -65,6 +72,7 @@ class _UserFormState extends State<UserForm> {
           freeFireUid: _uidController.text.trim(),
           nickname: _nicknameController.text.trim(),
           inGameRole: _selectedInGameRole!,
+          phone: '+91${_phoneController.text}',
           role: 'player'
       );
 
@@ -242,6 +250,23 @@ class _UserFormState extends State<UserForm> {
                             }
                             return null;
                           },
+                        ),
+                        const SizedBox(height: 16),
+
+                        TextFormField(
+                          controller: _phoneController,
+                          keyboardType: TextInputType.phone,
+                          autofillHints: const [AutofillHints.telephoneNumberNational],
+                          inputFormatters: [
+                            FilteringTextInputFormatter.digitsOnly,
+                            LengthLimitingTextInputFormatter(10),
+                          ],
+                          decoration: _fieldDecoration(
+                            label: 'Mobile Number',
+                            hint: '10-digit number',
+                            icon: Icons.phone,
+                          ).copyWith(prefixText: '+91 '),
+                          validator: validateMobileNumber,
                         ),
                         const SizedBox(height: 16),
 

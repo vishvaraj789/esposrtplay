@@ -10,12 +10,13 @@ import '../../matches/widgets/match_card.dart';
 import '../../profile/provider/profile_provider.dart';
 import '../../tournaments/model/tournament_model.dart';
 import '../../tournaments/provider/tournament_provider.dart';
+import '../../teams/provider/invite_provider.dart';
 import '../provider/home_provider.dart';
 import '../widgets/banner_slider.dart';
-import '../widgets/game_card.dart';
 import '../widgets/home_sections.dart';
 import '../widgets/home_style.dart';
 import '../widgets/home_wallet.dart';
+import '../widgets/quick_action_card.dart';
 
 const _kMonths = ['JAN', 'FEB', 'MAR', 'APR', 'MAY', 'JUN', 'JUL', 'AUG', 'SEP', 'OCT', 'NOV', 'DEC'];
 
@@ -27,12 +28,10 @@ class HomeScreen extends ConsumerWidget {
 
   Future<void> _reload(WidgetRef ref) async {
     ref.invalidate(bannersProvider);
-    ref.invalidate(gamesProvider);
     ref.invalidate(tournamentsProvider);
     try {
       await Future.wait([
         ref.read(bannersProvider.future),
-        ref.read(gamesProvider.future),
         ref.read(tournamentsProvider(TournamentStatus.live).future),
         ref.read(tournamentsProvider(TournamentStatus.upcoming).future),
       ]);
@@ -43,11 +42,12 @@ class HomeScreen extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
+    // Lists this player in captains' player search.
+    ref.watch(publishPlayerCardProvider);
     final nickname = ref.watch(currentUserProfileProvider).value?.nickname;
     final isAdmin = ref.watch(isAdminProvider);
     final banners = ref.watch(bannersProvider);
     final feed = ref.watch(liveAndUpcomingTournamentsProvider);
-    final games = ref.watch(gamesProvider);
     final liveMatches = ref.watch(liveMatchesProvider).value ?? const [];
 
     final shortcuts = ref.watch(quickActionsProvider);
@@ -80,7 +80,7 @@ class HomeScreen extends ConsumerWidget {
                 sliver: SliverList(
                   delegate: SliverChildListDelegate([
                     const HomeWalletCard(),
-                    _ShortcutRow(
+                    _ShortcutGrid(
                       items: shortcuts,
                       onTap: (a) => _openShortcut(context, a),
                     ),
@@ -196,27 +196,6 @@ class HomeScreen extends ConsumerWidget {
                     const RecentResultsSection(key: ValueKey('recent-results')),
                     const UpdatesSection(key: ValueKey('updates')),
 
-                    const _BlockTitle(key: ValueKey('games-title'), title: 'Choose your game'),
-                    games.when(
-                      loading: () => const _Shimmer(height: 140, radius: 16),
-                      error: (e, _) => _Notice(
-                        icon: Icons.cloud_off_rounded,
-                        text: "Couldn't load games",
-                        actionLabel: 'Retry',
-                        onAction: () => ref.invalidate(gamesProvider),
-                      ),
-                      data: (items) => items.isEmpty
-                          ? const SizedBox.shrink()
-                          : SizedBox(
-                        height: 140,
-                        child: ListView.separated(
-                          scrollDirection: Axis.horizontal,
-                          itemCount: items.length,
-                          separatorBuilder: (_, __) => const SizedBox(width: 10),
-                          itemBuilder: (context, i) => GameCard(game: items[i]),
-                        ),
-                      ),
-                    ),
                   ]),
                 ),
               ),
@@ -271,14 +250,7 @@ class _TopBar extends StatelessWidget {
           padding: const EdgeInsets.all(2),
           decoration: BoxDecoration(
             shape: BoxShape.circle,
-            gradient: AppColors.brandGradient,
-            boxShadow: [
-              BoxShadow(
-                color: AppColors.pink.withValues(alpha: 0.35),
-                blurRadius: 14,
-                offset: const Offset(0, 4),
-              ),
-            ],
+            color: Color(0xFF9B2CFF),
           ),
           child: Container(
             alignment: Alignment.center,
@@ -330,62 +302,30 @@ class _TopBar extends StatelessWidget {
 }
 
 // ===========================================================================
-// Shortcut pills (one scrollable row instead of a grid)
+// Shortcut grid: every destination visible at once, three per row
 // ===========================================================================
 
-class _ShortcutRow extends StatelessWidget {
+class _ShortcutGrid extends StatelessWidget {
   final List<QuickAction> items;
   final ValueChanged<QuickAction> onTap;
 
-  const _ShortcutRow({required this.items, required this.onTap});
+  const _ShortcutGrid({required this.items, required this.onTap});
 
   @override
   Widget build(BuildContext context) {
-    return SizedBox(
-      height: 48,
-      child: ListView.separated(
-        scrollDirection: Axis.horizontal,
-        clipBehavior: Clip.none,
-        itemCount: items.length,
-        separatorBuilder: (_, __) => const SizedBox(width: 10),
-        itemBuilder: (context, i) {
-          final a = items[i];
-          return DecoratedBox(
-            decoration: BoxDecoration(
-              gradient: HomeStyle.cardGradient,
-              borderRadius: BorderRadius.circular(24),
-              border: Border.all(color: AppColors.hairline),
-              boxShadow: HomeStyle.softShadow,
-            ),
-            child: Material(
-              color: Colors.transparent,
-              child: InkWell(
-                customBorder: const StadiumBorder(),
-                onTap: () => onTap(a),
-                child: Padding(
-                  padding: const EdgeInsets.fromLTRB(9, 0, 16, 0),
-                  child: Row(
-                    children: [
-                      Container(
-                        width: 30,
-                        height: 30,
-                        decoration: BoxDecoration(
-                          shape: BoxShape.circle,
-                          color: a.color.withValues(alpha: 0.16),
-                        ),
-                        child: Icon(a.icon, size: 16, color: a.color),
-                      ),
-                      const SizedBox(width: 9),
-                      Text(a.label,
-                          style: const TextStyle(color: Colors.white, fontSize: 13, fontWeight: FontWeight.w600)),
-                    ],
-                  ),
-                ),
-              ),
-            ),
-          );
-        },
+    return GridView.builder(
+      shrinkWrap: true,
+      physics: const NeverScrollableScrollPhysics(),
+      padding: EdgeInsets.zero,
+      itemCount: items.length,
+      gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
+        crossAxisCount: 3,
+        crossAxisSpacing: 10,
+        mainAxisSpacing: 10,
+        // Grows with the phone's font size so labels never overflow.
+        mainAxisExtent: 70 + MediaQuery.textScalerOf(context).scale(18),
       ),
+      itemBuilder: (context, i) => QuickActionCard(action: items[i], onTap: () => onTap(items[i])),
     );
   }
 }
@@ -658,7 +598,7 @@ class _BlockTitleState extends State<_BlockTitle> with SingleTickerProviderState
                 gradient: const LinearGradient(
                   begin: Alignment.topCenter,
                   end: Alignment.bottomCenter,
-                  colors: [AppColors.orange, AppColors.pink],
+                  colors: [Color(0xFF9B2CFF), Color(0xFF6D1FD1)],
                 ),
                 borderRadius: BorderRadius.circular(2),
               ),
